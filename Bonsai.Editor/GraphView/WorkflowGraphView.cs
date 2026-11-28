@@ -1310,9 +1310,9 @@ namespace Bonsai.Editor.GraphView
         {
             var menuItem = new ToolStripOutputMenuItem(memberName, null, !CanEdit ? null : delegate
             {
-                var builder = new MemberSelectorBuilder { Selector = memberSelector };
+                var builder = new SelectMember { Selector = memberSelector };
                 var successor = selectedNode.Successors.Select(edge => WorkflowEditor.GetGraphNodeBuilder(edge.Node)).FirstOrDefault();
-                var branch = Control.ModifierKeys.HasFlag(Keys.Alt) || successor != null && successor is MemberSelectorBuilder;
+                var branch = Control.ModifierKeys.HasFlag(Keys.Alt) || successor != null && successor is SelectMember;
                 Editor.CreateGraphNode(builder, selectedNode, CreateGraphNodeType.Successor, branch);
                 contextMenuStrip.Close(ToolStripDropDownCloseReason.ItemClicked);
             });
