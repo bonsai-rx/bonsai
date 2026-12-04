@@ -43,7 +43,7 @@ namespace Bonsai.Editor.Tests
         }
 
         [TestMethod]
-        public void TryUpgradeWorkflow_MemberSelectorWithLegacyPrefix_PrefixRemovedFromSelectMember()
+        public void TryUpgradeWorkflow_LegacyPrefixMemberSelector_ReplacedWithUnprefixedSelectMember()
         {
             var workflow = CreateMemberSelectorWorkflow(ExpressionBuilderArgument.ArgumentNamePrefix + ".Item1");
             var upgraded = UpgradeHelper.TryUpgradeWorkflow(workflow, SemanticVersion.Parse("2.3.0"), out var upgradedWorkflow);
