@@ -14,7 +14,7 @@ namespace Bonsai.Expressions
     [TypeDescriptionProvider(typeof(InputMappingTypeDescriptionProvider))]
     public class InputMappingBuilder : PropertyMappingBuilder, ISerializableElement
     {
-        readonly MemberSelectorBuilder selector = new MemberSelectorBuilder();
+        readonly SelectMember selector = new SelectMember();
 
         /// <summary>
         /// Gets or sets a string used to select the input element member to project

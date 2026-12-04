@@ -1233,54 +1233,43 @@ namespace Bonsai.Editor.GraphView
             menuItem.Tag = memberType;
         }
 
-        //TODO: Consider refactoring this method into the core API to avoid redundancy
-        static IEnumerable<PropertyInfo> GetProperties(Type type, BindingFlags bindingAttr)
-        {
-            var properties = type.GetProperties(bindingAttr).Except(type.GetDefaultMembers().OfType<PropertyInfo>());
-            if (type.IsInterface)
-            {
-                properties = properties.Concat(type
-                    .GetInterfaces()
-                    .SelectMany(i => i.GetProperties(bindingAttr)));
-            }
-            return properties;
-        }
-
-        static bool IsBrowsableMember(MemberInfo member)
-        {
-            return !member.IsDefined(typeof(ObsoleteAttribute)) &&
-                   !member.GetCustomAttributes<BrowsableAttribute>().Contains(BrowsableAttribute.No);
-        }
-
         private IDisposable CreateOutputMenuItems(Type type, ToolStripMenuItem ownerItem, GraphNode selectedNode)
         {
             if (type.IsEnum) return Disposable.Empty;
             var root = string.IsNullOrEmpty(ownerItem.Name);
-
-            foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public)
-                                      .Where(IsBrowsableMember)
-                                      .OrderBy(member => member.MetadataToken))
+            string GetMemberSelector(string memberName)
             {
-                var memberSelector = root ? field.Name : string.Join(ExpressionHelper.MemberSeparator, ownerItem.Name, field.Name);
-                var menuItem = CreateOutputMenuItem(field.Name, memberSelector, field.FieldType, selectedNode);
+                return root ? memberName : string.Join(ExpressionHelper.MemberSeparator, ownerItem.Name, memberName);
+            }
+
+            foreach (var member in ExpressionHelper.GetSelectableMembers(type))
+            {
+                var memberType = member is PropertyInfo property ? property.PropertyType : ((FieldInfo)member).FieldType;
+                var menuItem = CreateOutputMenuItem(member.Name, GetMemberSelector(member.Name), memberType, selectedNode);
                 ownerItem.DropDownItems.Add(menuItem);
             }
 
-            foreach (var property in GetProperties(type, BindingFlags.Instance | BindingFlags.Public)
-                                         .Where(IsBrowsableMember)
-                                         .Distinct(PropertyInfoComparer.Default)
-                                         .OrderBy(member => member.MetadataToken))
+            var subscriptionItems = ExpressionHelper
+                .GetObservableMembers(type)
+                .Select(member => CreateSubscriptionMenuItem(member.Name, GetMemberSelector(member.Name), member.ElementType, selectedNode))
+                .ToList();
+            if (subscriptionItems.Count > 0)
             {
-                var memberSelector = root ? property.Name : string.Join(ExpressionHelper.MemberSeparator, ownerItem.Name, property.Name);
-                var menuItem = CreateOutputMenuItem(property.Name, memberSelector, property.PropertyType, selectedNode);
-                ownerItem.DropDownItems.Add(menuItem);
+                if (ownerItem.DropDownItems.Count > 0)
+                    ownerItem.DropDownItems.Add(new ToolStripSeparator());
+                foreach (var item in subscriptionItems)
+                    ownerItem.DropDownItems.Add(item);
             }
 
+            var leafItems = new HashSet<ToolStripMenuItem>(subscriptionItems);
             var menuItemDisposable = new CompositeDisposable();
             EventHandler dropDownOpeningHandler = delegate
             {
-                foreach (ToolStripMenuItem item in ownerItem.DropDownItems)
+                foreach (var item in ownerItem.DropDownItems.OfType<ToolStripMenuItem>())
                 {
+                    if (leafItems.Contains(item))
+                        continue;
+
                     var itemDisposable = CreateOutputMenuItems((Type)item.Tag, item, selectedNode);
                     menuItemDisposable.Add(itemDisposable);
                 }
@@ -1289,7 +1278,7 @@ namespace Bonsai.Editor.GraphView
             EventHandler dropDownClosedHandler = delegate
             {
                 menuItemDisposable.Clear();
-                foreach (ToolStripMenuItem item in ownerItem.DropDownItems)
+                foreach (var item in ownerItem.DropDownItems.OfType<ToolStripMenuItem>())
                 {
                     item.DropDownItems.Clear();
                 }
@@ -1310,14 +1299,29 @@ namespace Bonsai.Editor.GraphView
         {
             var menuItem = new ToolStripOutputMenuItem(memberName, null, !CanEdit ? null : delegate
             {
-                var builder = new MemberSelectorBuilder { Selector = memberSelector };
+                var builder = new SelectMember { Selector = memberSelector };
                 var successor = selectedNode.Successors.Select(edge => WorkflowEditor.GetGraphNodeBuilder(edge.Node)).FirstOrDefault();
-                var branch = Control.ModifierKeys.HasFlag(Keys.Alt) || successor != null && successor is MemberSelectorBuilder;
+                var branch = Control.ModifierKeys.HasFlag(Keys.Alt) || successor is SelectMember || successor is SubscribeMember;
                 Editor.CreateGraphNode(builder, selectedNode, CreateGraphNodeType.Successor, branch);
                 contextMenuStrip.Close(ToolStripDropDownCloseReason.ItemClicked);
             });
 
             InitializeOutputMenuItem(menuItem, memberSelector, memberType);
+            return menuItem;
+        }
+
+        private ToolStripMenuItem CreateSubscriptionMenuItem(string memberName, string memberSelector, Type elementType, GraphNode selectedNode)
+        {
+            var menuItem = new ToolStripOutputMenuItem(memberName, null, !CanEdit ? null : delegate
+            {
+                var builder = new SubscribeMember { Selector = memberSelector };
+                var successor = selectedNode.Successors.Select(edge => WorkflowEditor.GetGraphNodeBuilder(edge.Node)).FirstOrDefault();
+                var branch = Control.ModifierKeys.HasFlag(Keys.Alt) || successor is SelectMember || successor is SubscribeMember;
+                Editor.CreateGraphNode(builder, selectedNode, CreateGraphNodeType.Successor, branch);
+                contextMenuStrip.Close(ToolStripDropDownCloseReason.ItemClicked);
+            });
+
+            InitializeOutputMenuItem(menuItem, memberSelector, elementType);
             return menuItem;
         }
 
@@ -1805,25 +1809,6 @@ namespace Bonsai.Editor.GraphView
                 }
 
                 return base.ProcessDialogKey(keyData);
-            }
-        }
-
-        #endregion
-
-        #region PropertyInfoComparer Class
-
-        class PropertyInfoComparer : IEqualityComparer<PropertyInfo>
-        {
-            public static readonly PropertyInfoComparer Default = new PropertyInfoComparer();
-
-            public bool Equals(PropertyInfo x, PropertyInfo y)
-            {
-                return x.Name == y.Name;
-            }
-
-            public int GetHashCode(PropertyInfo obj)
-            {
-                return obj.Name.GetHashCode();
             }
         }
 
