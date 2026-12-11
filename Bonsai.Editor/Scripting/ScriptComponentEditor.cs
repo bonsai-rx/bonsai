@@ -264,7 +264,7 @@ namespace Bonsai.Editor.Scripting
             selectedView.Editor.DeleteGraphNodes(selectionModel.SelectedNodes);
             commandExecutor.Execute(() => { }, null);
 
-            ScriptEditorLauncher.Launch(owner, scriptEnvironment.ProjectFileName, scriptFile);
+            ScriptEditorLauncher.Launch(owner, scriptEnvironment.ProjectFullPath, scriptFile);
             return true;
         }
     }

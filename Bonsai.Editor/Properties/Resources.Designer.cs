@@ -330,6 +330,24 @@ namespace Bonsai.Editor.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Extensions have been modified. Do you want to reload extensions before starting the workflow?.
+        /// </summary>
+        internal static string ExtensionsModified_Question {
+            get {
+                return ResourceManager.GetString("ExtensionsModified_Question", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Extensions Modified.
+        /// </summary>
+        internal static string ExtensionsModified_Question_Caption {
+            get {
+                return ResourceManager.GetString("ExtensionsModified_Question_Caption", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized resource of type System.Drawing.Bitmap.
         /// </summary>
         internal static System.Drawing.Bitmap FindNextMenuImage {

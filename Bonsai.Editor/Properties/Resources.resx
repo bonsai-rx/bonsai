@@ -677,6 +677,12 @@ Do you want to continue assigning any remaining properties and/or running the wo
   <data name="ExportWorkflowWithUnknownTypes_Error" xml:space="preserve">
     <value>The workflow contains unknown types. Please ensure any missing dependencies are installed before exporting the workflow.</value>
   </data>
+  <data name="ExtensionsModified_Question" xml:space="preserve">
+    <value>Extensions have been modified. Do you want to reload extensions before starting the workflow?</value>
+  </data>
+  <data name="ExtensionsModified_Question_Caption" xml:space="preserve">
+    <value>Extensions Modified</value>
+  </data>
   <data name="WatchMenuImage" type="System.Drawing.Bitmap, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
     <value>
         iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAABGdBTUEAALGPC/xhBQAAACBjSFJNAAB6

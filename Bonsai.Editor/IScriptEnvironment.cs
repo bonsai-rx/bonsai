@@ -3,11 +3,13 @@ using System.Reflection;
 
 namespace Bonsai.Editor
 {
-    public interface IScriptEnvironment
+    interface IScriptEnvironment
     {
-        string ProjectFileName { get; }
+        string ProjectFullPath { get; }
 
         AssemblyName AssemblyName { get; }
+
+        bool UpToDate { get; }
 
         bool DebugScripts { get; set; }
 

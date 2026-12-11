@@ -14,14 +14,19 @@ namespace Bonsai
             extensions = owner;
         }
 
-        public string ProjectFileName
+        public string ProjectFullPath
         {
-            get { return extensions.ProjectFileName; }
+            get { return extensions.ProjectFullPath; }
         }
 
         public AssemblyName AssemblyName
         {
             get { return extensions.AssemblyName; }
+        }
+
+        public bool UpToDate
+        {
+            get { return extensions.UpToDate; }
         }
 
         public bool DebugScripts

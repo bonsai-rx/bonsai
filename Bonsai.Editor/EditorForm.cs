@@ -295,6 +295,28 @@ namespace Bonsai.Editor
             formCancellation.Cancel();
         }
 
+        bool ConfirmStartWithModifiedExtensions(bool debug)
+        {
+            if (scriptEnvironment is null || scriptEnvironment.UpToDate)
+                return true;
+
+            var result = MessageBox.Show(
+                this,
+                Resources.ExtensionsModified_Question,
+                Resources.ExtensionsModified_Question_Caption,
+                MessageBoxButtons.YesNoCancel,
+                MessageBoxIcon.Warning);
+            if (result == DialogResult.Yes)
+            {
+                reloadExtensionsToolStripMenuItem_Click(this, EventArgs.Empty);
+                if (EditorResult == EditorResult.ReloadEditor)
+                    LoadAction = debug ? LoadAction.Start : LoadAction.StartWithoutDebugging;
+                return false;
+            }
+
+            return result == DialogResult.No;
+        }
+
         IObservable<Unit> HandleUpdatesAvailableAsync()
         {
             return updatesAvailable
@@ -625,6 +647,8 @@ namespace Bonsai.Editor
 
         async Task InitializeWorkflowAsync(string initialFileName)
         {
+            var loadAction = LoadAction;
+            LoadAction = LoadAction.None;
             if (!string.IsNullOrEmpty(initialFileName) && await OpenWorkflowAsync(initialFileName, false))
             {
                 foreach (var assignment in propertyAssignments)
@@ -648,7 +672,6 @@ namespace Bonsai.Editor
                     }
                 }
 
-                var loadAction = LoadAction;
                 if (loadAction != LoadAction.None)
                 {
                     var debugging = loadAction == LoadAction.Start;
@@ -1330,6 +1353,9 @@ namespace Bonsai.Editor
         {
             if (running == null)
             {
+                if (!ConfirmStartWithModifiedExtensions(debug))
+                    return;
+
                 debugging = debug;
                 ClearWorkflowError();
                 building = ShutdownSequence();
@@ -2375,9 +2401,9 @@ namespace Bonsai.Editor
 
         private void editExtensionsToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            if (EnsureWorkflowFile() && scriptEnvironment != null && !string.IsNullOrEmpty(scriptEnvironment.ProjectFileName))
+            if (EnsureWorkflowFile() && scriptEnvironment != null && !string.IsNullOrEmpty(scriptEnvironment.ProjectFullPath))
             {
-                ScriptEditorLauncher.Launch(this, scriptEnvironment.ProjectFileName);
+                ScriptEditorLauncher.Launch(this, scriptEnvironment.ProjectFullPath);
             }
         }
 
@@ -2944,7 +2970,7 @@ namespace Bonsai.Editor
                     siteForm.scriptEnvironment.AssemblyName.FullName == (componentType = component.GetType()).Assembly.FullName)
                 {
                     var scriptFile = Path.Combine(siteForm.extensionsPath.FullName, componentType.Name);
-                    ScriptEditorLauncher.Launch(siteForm, siteForm.scriptEnvironment.ProjectFileName, scriptFile);
+                    ScriptEditorLauncher.Launch(siteForm, siteForm.scriptEnvironment.ProjectFullPath, scriptFile);
                 }
                 else
                 {
@@ -2963,7 +2989,7 @@ namespace Bonsai.Editor
                     var directory = Directory.CreateDirectory(Path.Combine(siteForm.definitionsPath, Project.DefinitionsDirectory));
                     var sourceFile = Path.Combine(directory.FullName, type.FullName + "." + extension);
                     File.WriteAllText(sourceFile, source);
-                    ScriptEditorLauncher.Launch(siteForm, siteForm.scriptEnvironment.ProjectFileName, sourceFile);
+                    ScriptEditorLauncher.Launch(siteForm, siteForm.scriptEnvironment.ProjectFullPath, sourceFile);
                 }
             }
 

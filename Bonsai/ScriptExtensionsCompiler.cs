@@ -15,10 +15,7 @@ namespace Bonsai
 {
     static class ScriptExtensionsCompiler
     {
-        const string OutputAssemblyName = "Extensions";
-        const string ProjectExtension = ".csproj";
         const string ResponseFileExtension = ".rsp";
-        const string ScriptPattern = "*.cs";
         const string AssemblyExtension = ".dll";
         const string CompilerName = "Bonsai.Build";
         const string DotNetHost = "dotnet";
@@ -28,7 +25,6 @@ namespace Bonsai
         const int CacheKeyLength = 64;
         static readonly TimeSpan StagingTimeout = TimeSpan.FromHours(1);
         static readonly string CompilerDirectory = Path.Combine("tools", "net8.0");
-        static readonly string TempCacheDirectory = Path.Combine(Path.GetTempPath(), "Bonsai", OutputAssemblyName);
         static readonly string[] ImplicitPackageReferences = new[] { "Bonsai.Core" };
 
         internal static ScriptExtensions CompileAssembly(
@@ -39,39 +35,35 @@ namespace Bonsai
             bool includeDebugInformation)
         {
             var path = Environment.CurrentDirectory;
-            var scriptProjectFile = Path.Combine(path, OutputAssemblyName + ProjectExtension);
-            if (!File.Exists(scriptProjectFile)) return new ScriptExtensions(configuration, null);
+            var scriptExtensions = new ScriptExtensions(configuration, null);
+            var scriptFiles = scriptExtensions.GetScriptFiles();
+            if (scriptFiles.Length == 0) return scriptExtensions;
 
-            var extensionsPath = Path.Combine(path, OutputAssemblyName);
-            if (!Directory.Exists(extensionsPath)) return new ScriptExtensions(configuration, null);
-
-            var scriptFiles = Directory.GetFiles(extensionsPath, ScriptPattern, SearchOption.AllDirectories);
-            if (scriptFiles.Length == 0) return new ScriptExtensions(configuration, null);
-
-            var scriptEnvironment = new ScriptExtensions(configuration, null);
-            var projectMetadata = scriptEnvironment.LoadProjectMetadata();
+            var projectMetadata = scriptExtensions.LoadProjectMetadata();
             var assemblyReferences = GetAssemblyReferences(projectFramework, configuration, editorRepositoryPath, projectMetadata).ToArray();
             var arguments = GetCompilerArguments(scriptFiles, assemblyReferences, projectMetadata, includeDebugInformation).ToArray();
 
-            var cacheDirectory = GetCacheDirectory(path);
+            var projectName = scriptExtensions.ProjectName;
+            var cacheDirectory = GetCacheDirectory(path, projectName);
             var cacheEntryDirectory = Path.Combine(
                 cacheDirectory,
                 GetCacheKey(editorPackageName, arguments, scriptFiles, assemblyReferences));
-            var assemblyFile = Path.Combine(cacheEntryDirectory, OutputAssemblyName + AssemblyExtension);
+            var assemblyFile = Path.Combine(cacheEntryDirectory, projectName + AssemblyExtension);
             if (!File.Exists(assemblyFile) &&
-                !TryCompileAssembly(editorRepositoryPath, editorPackageName, arguments, cacheDirectory, cacheEntryDirectory))
+                !TryCompileAssembly(editorRepositoryPath, editorPackageName, projectName, arguments, cacheDirectory, cacheEntryDirectory))
             {
-                return new ScriptExtensions(configuration, null);
+                return scriptExtensions;
             }
 
             DeleteStaleCacheEntries(cacheDirectory, cacheEntryDirectory);
-            scriptEnvironment.RegisterAssembly(assemblyFile);
-            return scriptEnvironment;
+            scriptExtensions.RegisterAssembly(assemblyFile);
+            return scriptExtensions;
         }
 
         static bool TryCompileAssembly(
             string editorRepositoryPath,
             PackageIdentity editorPackageName,
+            string projectName,
             IEnumerable<string> arguments,
             string cacheDirectory,
             string cacheEntryDirectory)
@@ -80,8 +72,8 @@ namespace Bonsai
             Directory.CreateDirectory(stagingDirectory);
             try
             {
-                var stagingAssemblyFile = Path.Combine(stagingDirectory, OutputAssemblyName + AssemblyExtension);
-                var responseFile = Path.Combine(stagingDirectory, OutputAssemblyName + ResponseFileExtension);
+                var stagingAssemblyFile = Path.Combine(stagingDirectory, projectName + AssemblyExtension);
+                var responseFile = Path.Combine(stagingDirectory, projectName + ResponseFileExtension);
                 File.WriteAllLines(responseFile, arguments.Append($"/out:{Quote(stagingAssemblyFile)}"));
 
                 var output = new List<string>();
@@ -102,20 +94,22 @@ namespace Bonsai
                 }
 
                 try { Directory.Move(stagingDirectory, cacheEntryDirectory); }
-                catch (IOException) when (File.Exists(Path.Combine(cacheEntryDirectory, OutputAssemblyName + AssemblyExtension))) { }
+                catch (IOException) when (File.Exists(Path.Combine(cacheEntryDirectory, projectName + AssemblyExtension))) { }
                 return true;
             }
             finally { DeleteDirectory(stagingDirectory); }
         }
 
-        static string GetCacheDirectory(string path)
+        static string GetCacheDirectory(string path, string projectName)
         {
-            var cacheDirectory = Path.Combine(Editor.Project.GetBuildDirectory(path), OutputAssemblyName);
+            var cacheDirectory = Path.Combine(Editor.Project.GetBuildDirectory(path), projectName);
             if (IsWritableDirectory(cacheDirectory))
                 return cacheDirectory;
 
             return Path.Combine(
-                TempCacheDirectory,
+                Path.GetTempPath(),
+                "Bonsai",
+                projectName,
                 GetHash(Encoding.UTF8.GetBytes(Path.GetFullPath(path).ToUpperInvariant())).Substring(0, PathHashLength));
         }
 

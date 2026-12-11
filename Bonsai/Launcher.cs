@@ -188,8 +188,7 @@ namespace Bonsai
             string editorRepositoryPath,
             string initialFileName,
             float editorScale,
-            bool start,
-            bool debugging,
+            EditorFlags launchFlags,
             Dictionary<string, string> propertyAssignments)
         {
             var elementProvider = WorkflowElementLoader.GetWorkflowElementTypes(packageConfiguration);
@@ -239,12 +238,14 @@ namespace Bonsai
                 mainForm.FileName = initialFileName;
                 mainForm.PropertyAssignments.AddRange(propertyAssignments);
                 mainForm.LoadAction =
-                    start && debugging ? LoadAction.Start :
-                    start ? LoadAction.StartWithoutDebugging :
+                    launchFlags.HasFlag(EditorFlags.Start | EditorFlags.Debugging) ? LoadAction.Start :
+                    launchFlags.HasFlag(EditorFlags.Start) ? LoadAction.StartWithoutDebugging :
                     LoadAction.None;
                 Application.Run(mainForm);
                 var editorFlags = mainForm.UpdatesAvailable ? EditorFlags.UpdatesAvailable : EditorFlags.None;
                 if (scriptExtensions.DebugScripts) editorFlags |= EditorFlags.DebugScripts;
+                if (mainForm.LoadAction == LoadAction.Start) editorFlags |= EditorFlags.Start | EditorFlags.Debugging;
+                else if (mainForm.LoadAction == LoadAction.StartWithoutDebugging) editorFlags |= EditorFlags.Start;
                 AppResult.SetResult(editorFlags);
                 AppResult.SetResult(mainForm.FileName);
                 AppResult.SetResult((int)mainForm.EditorResult);
