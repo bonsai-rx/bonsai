@@ -20,6 +20,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="System.CommandLine" Version="2.0.16" PrivateAssets="all" />
     <PackageReference Include="System.Reflection.MetadataLoadContext" Version="8.0.0" PrivateAssets="all" />
     <PackageReference Include="ILRepack" Version="2.0.42">
       <PrivateAssets>all</PrivateAssets>
@@ -134,6 +135,7 @@
 /internalize:"$(MSBuildThisFileDirectory)InternalizeExcludePatterns"
 "$(OutputPath)Bonsai.exe"
 "$(OutputPath)System.Collections.Immutable.dll"
+"$(OutputPath)System.CommandLine.dll"
 "$(OutputPath)System.Reflection.Metadata.dll"
 "$(OutputPath)System.Reflection.MetadataLoadContext.dll"
 "$(OutputPath)Bonsai.Configuration.dll"
