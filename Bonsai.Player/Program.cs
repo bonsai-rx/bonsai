@@ -13,33 +13,34 @@ namespace Bonsai.Player
     {
         static async Task Main(string[] args)
         {
-            var filePath = new Argument<FileInfo>(
-                name: "WORKFLOW",
-                description: "The workflow file to run.",
-                parse: result =>
+            var filePath = new Argument<FileInfo>("WORKFLOW")
+            {
+                Description = "The workflow file to run.",
+                CustomParser = result =>
                 {
                     var filePath = result.Tokens.Single().Value;
                     if (!File.Exists(filePath))
                     {
-                        result.ErrorMessage = "The specified workflow file path does not exist.";
+                        result.AddError("The specified workflow file path does not exist.");
                         return null;
                     }
                     else return new FileInfo(filePath);
-                });
+                }
+            };
             var rootCommand = new RootCommand("Run Bonsai workflows from the command-line.");
-            rootCommand.AddArgument(filePath);
-            rootCommand.SetHandler(async filePath =>
+            rootCommand.Add(filePath);
+            rootCommand.SetAction(async parseResult =>
             {
                 WorkflowBuilder workflowBuilder;
                 ConfigurationHelper.SetAssemblyResolve();
-                using (var reader = XmlReader.Create(filePath.FullName))
+                using (var reader = XmlReader.Create(parseResult.GetValue(filePath).FullName))
                 {
                     workflowBuilder = (WorkflowBuilder)WorkflowBuilder.Serializer.Deserialize(reader);
                 }
 
                 await workflowBuilder.Workflow.BuildObservable();
-            }, filePath);
-            await rootCommand.InvokeAsync(args);
+            });
+            await rootCommand.Parse(args).InvokeAsync();
         }
     }
 }
