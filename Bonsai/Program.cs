@@ -50,9 +50,7 @@ namespace Bonsai
         {
             SystemResourcesExtensionsSupport.Initialize();
 
-            var start = false;
             var bootstrap = true;
-            var debugging = false;
             var launchEditor = true;
             var selectEnvironment = true;
             var createEnvironment = false;
@@ -62,6 +60,7 @@ namespace Bonsai
             var exportImage = false;
             var check = false;
             var updatePackages = false;
+            var launchFlags = EditorFlags.None;
             var launchResult = default(EditorResult);
             var initialFileName = default(string);
             var fileNameIndex = -1;
@@ -71,9 +70,9 @@ namespace Bonsai
             var libFolders = new List<string>();
             var propertyAssignments = new Dictionary<string, string>();
             var parser = new CommandLineParser();
-            parser.RegisterCommand(DebugCommand, () => debugging = true);
-            parser.RegisterCommand(StartCommand, () => start = debugging = true);
-            parser.RegisterCommand(StartWithoutDebugging, () => start = true);
+            parser.RegisterCommand(DebugCommand, () => launchFlags |= EditorFlags.Debugging);
+            parser.RegisterCommand(StartCommand, () => launchFlags |= EditorFlags.Start | EditorFlags.Debugging);
+            parser.RegisterCommand(StartWithoutDebugging, () => launchFlags |= EditorFlags.Start);
             parser.RegisterCommand(LibraryCommand, path => libFolders.Add(Path.GetFullPath(path)));
             parser.RegisterCommand(LayoutCommand, path => layoutPath = Path.GetFullPath(path));
             parser.RegisterCommand(DebugScriptCommand, () => debugScripts = true);
@@ -139,6 +138,7 @@ namespace Bonsai
                             }
                         }
                         AppResult.SetResult(EditorResult.Exit);
+                        AppResult.SetResult(launchFlags);
                         AppResult.SetResult(initialFileName);
                         AppResult.SetResult((int)launchResult);
                         return NormalExitCode;
@@ -181,15 +181,14 @@ namespace Bonsai
                     using var scriptExtensions = ScriptExtensionsCompiler.CompileAssembly(Launcher.ProjectFramework, packageConfiguration, editorRepositoryPath, editorPackageName, debugScripts);
                     if (exportImage) return Launcher.LaunchExportImage(initialFileName, imageFileName, packageConfiguration);
                     if (check) return Launcher.LaunchWorkflowCheck(initialFileName, propertyAssignments);
-                    if (!launchEditor) return Launcher.LaunchWorkflowPlayer(initialFileName, layoutPath, packageConfiguration, propertyAssignments, debugging);
+                    if (!launchEditor) return Launcher.LaunchWorkflowPlayer(initialFileName, layoutPath, packageConfiguration, propertyAssignments, launchFlags.HasFlag(EditorFlags.Debugging));
                     else return Launcher.LaunchWorkflowEditor(
                         packageConfiguration,
                         scriptExtensions,
                         editorRepositoryPath,
                         initialFileName,
                         editorScale,
-                        start,
-                        debugging,
+                        launchFlags,
                         propertyAssignments);
                 }
             }
@@ -266,7 +265,12 @@ namespace Bonsai
                 var pipeName = Guid.NewGuid().ToString();
                 var propertyIndices = parser.GetArgumentIndices(PropertyCommand);
                 args = args.Where((arg, i) =>
-                    arg != DebugScriptCommand && i != fileNameIndex && !propertyIndices.Contains(i)).ToArray();
+                    arg != DebugScriptCommand &&
+                    arg != DebugCommand &&
+                    arg != StartCommand &&
+                    arg != StartWithoutDebugging &&
+                    i != fileNameIndex &&
+                    !propertyIndices.Contains(i)).ToArray();
                 do
                 {
                     var editorArgs = new List<string>(args);
@@ -283,6 +287,9 @@ namespace Bonsai
                     else
                     {
                         if (debugScripts) editorArgs.Add(DebugScriptCommand);
+                        var debugging = launchFlags.HasFlag(EditorFlags.Debugging);
+                        if (launchFlags.HasFlag(EditorFlags.Start)) editorArgs.Add(debugging ? StartCommand : StartWithoutDebugging);
+                        else if (debugging) editorArgs.Add(DebugCommand);
                         if (propertyAssignments.Count > 0)
                         {
                             foreach (var assignment in propertyAssignments)
@@ -350,6 +357,7 @@ namespace Bonsai
                         var editorFlags = AppResult.GetResult<EditorFlags>();
                         debugScripts = editorFlags.HasFlag(EditorFlags.DebugScripts);
                         updatePackages = editorFlags.HasFlag(EditorFlags.UpdatesAvailable);
+                        launchFlags = editorFlags & (EditorFlags.Start | EditorFlags.Debugging);
                         initialFileName = AppResult.GetResult<string>();
                         if (!string.IsNullOrEmpty(initialFileName) && !File.Exists(initialFileName))
                             initialFileName = null;
