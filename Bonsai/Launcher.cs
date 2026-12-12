@@ -283,8 +283,31 @@ namespace Bonsai
                 EditorBootstrapper.EnableVisualStyles();
                 return TypeVisualizerLoader.GetVisualizerTypes(packageConfiguration);
             });
-            WorkflowRunner.Run(fileName, propertyAssignments, visualizerProvider, layoutPath, debugger);
-            return Program.NormalExitCode;
+
+            using var cancellation = new ConsoleCancellationTokenSource();
+            try
+            {
+                WorkflowRunner.Run(fileName, propertyAssignments, visualizerProvider, layoutPath, debugger, cancellation.Token);
+                return Program.NormalExitCode;
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                return Program.InterruptExitCode;
+            }
+            catch (OperationCanceledException)
+            {
+                return Program.NormalExitCode;
+            }
+            catch (WorkflowRunnerException ex)
+            {
+                Console.Error.WriteLine(ex);
+                return Program.ErrorExitCode;
+            }
+            catch (Exception ex) when (IsLaunchError(ex))
+            {
+                WriteLaunchError(ex);
+                return Program.ErrorExitCode;
+            }
         }
 
         internal static int LaunchExportImage(
@@ -322,18 +345,27 @@ namespace Bonsai
                     ? Program.NormalExitCode
                     : Program.ErrorExitCode;
             }
-            catch (Exception ex) when (
-                ex is ArgumentException ||
-                ex is InvalidOperationException ||
-                ex is KeyNotFoundException ||
-                ex is FormatException)
+            catch (Exception ex) when (IsLaunchError(ex))
             {
-                var message = ex is FormatException fex && fex.InnerException is not null
-                    ? $"{ex.Message} {ex.InnerException.Message}"
-                    : ex.Message;
-                Console.Error.WriteLine(message);
+                WriteLaunchError(ex);
                 return Program.ErrorExitCode;
             }
+        }
+
+        static bool IsLaunchError(Exception ex)
+        {
+            return ex is ArgumentException ||
+                ex is InvalidOperationException ||
+                ex is KeyNotFoundException ||
+                ex is FormatException;
+        }
+
+        static void WriteLaunchError(Exception ex)
+        {
+            var message = ex is FormatException fex && fex.InnerException is not null
+                ? $"{ex.Message} {ex.InnerException.Message}"
+                : ex.Message;
+            Console.Error.WriteLine(message);
         }
 
         static int ShowManifestReadError(string path, string message)

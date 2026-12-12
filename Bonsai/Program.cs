@@ -18,6 +18,7 @@ namespace Bonsai
         const string ExtensionsPath = "Extensions";
         internal const int NormalExitCode = 0;
         internal const int ErrorExitCode = -1;
+        internal const int InterruptExitCode = 130;
 
         /// <summary>
         /// The main entry point for the application.
@@ -215,6 +216,7 @@ namespace Bonsai
                 if (bootstrapperExitCode != NormalExitCode)
                     return bootstrapperExitCode;
 
+                Console.CancelKeyPress += (sender, e) => e.Cancel = true;
                 var startScreen = launchEditor;
                 var pipeName = Guid.NewGuid().ToString();
                 do
