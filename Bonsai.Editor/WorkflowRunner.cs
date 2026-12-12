@@ -6,9 +6,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reactive;
 using System.Reactive.Linq;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Xml;
 
@@ -16,14 +18,15 @@ namespace Bonsai.Editor
 {
     public class WorkflowRunner
     {
-        static void RunLayout(
+        static async Task RunLayoutAsync(
             WorkflowBuilder workflowBuilder,
             WorkflowRuntimeExceptionCache exceptionCache,
             Dictionary<string, string> propertyAssignments,
             IObservable<TypeVisualizerDescriptor> visualizerProvider,
             VisualizerLayout layout,
             string fileName,
-            bool debugger)
+            bool debugger,
+            CancellationToken cancellationToken)
         {
             var typeVisualizers = new TypeVisualizerMap();
             var loadVisualizers = (from typeVisualizer in visualizerProvider
@@ -45,7 +48,7 @@ namespace Bonsai.Editor
             var runtimeWorkflow = workflowBuilder.Workflow.BuildObservable();
             using var exceptionSubscription = SubscribeRuntimeExceptionCache(workflowBuilder, exceptionCache);
 
-            var cts = new CancellationTokenSource();
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var contextMenu = new ContextMenuStrip();
             foreach (var launcher in visualizerWindows)
             {
@@ -65,23 +68,34 @@ namespace Bonsai.Editor
             notifyIcon.Visible = true;
 
             visualizerWindows.Show(visualizerSettings, services);
-            using var synchronizationContext = new WindowsFormsSynchronizationContext();
-            runtimeWorkflow.Finally(() =>
+            try
             {
-                // Posting the exit to the main thread's winforms sync context is important for two reasons:
-                // 1) When this finally action executes on the main thread we need to defer exiting until
-                //    Application.Run, otherwise we're trying to exit a message loop which hasn't even started.
-                // 2) When this finally action executes it will be on a background thread, we need to exit from the main
-                //    thread. While Application.Exit can be called from any thread, it directly calls FormClosed callbacks
-                //    of any open forms, and many visualizers assume they'll only be called from the main thread.
-                synchronizationContext.Post(_ => Application.Exit(), null);
-            }).Subscribe(
-                unit => { },
-                ex => LogWorkflowExceptionStackTrace(fileName, workflowBuilder, exceptionCache, ex),
-                () => { },
-                cts.Token);
+                await SubscribeAsync(runtimeWorkflow, cts.Token);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cts.IsCancellationRequested)
+            {
+                throw GetWorkflowException(ex, exceptionCache);
+            }
+        }
 
-            Application.Run();
+        static WorkflowException GetWorkflowException(Exception exception, WorkflowRuntimeExceptionCache exceptionCache)
+        {
+            return exceptionCache.TryGetWorkflowException(exception, out var workflowException)
+                ? workflowException
+                : new WorkflowRuntimeException(exception.Message, exception);
+        }
+
+        static async Task SubscribeAsync(IObservable<Unit> workflow, CancellationToken cancellationToken)
+        {
+            var termination = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using (workflow.IgnoreElements().Subscribe(
+                _ => { },
+                ex => termination.TrySetException(ex),
+                () => termination.TrySetResult(true)))
+            using (cancellationToken.Register(() => termination.TrySetCanceled(cancellationToken)))
+            {
+                await termination.Task;
+            }
         }
 
         internal static VisualizerLayoutMap CreateVisualizerSettings(
@@ -100,26 +114,24 @@ namespace Bonsai.Editor
             }
         }
 
-        static void RunHeadless(
+        static async Task RunHeadlessAsync(
             WorkflowBuilder workflowBuilder,
             WorkflowRuntimeExceptionCache exceptionCache,
             Dictionary<string, string> propertyAssignments,
-            string fileName)
+            CancellationToken cancellationToken)
         {
             BuildAssignProperties(workflowBuilder, propertyAssignments);
             var runtimeWorkflow = workflowBuilder.Workflow.BuildObservable();
             using var exceptionSubscription = SubscribeRuntimeExceptionCache(workflowBuilder, exceptionCache);
 
-            var workflowCompleted = new ManualResetEvent(false);
-            runtimeWorkflow.Subscribe(
-                unit => { },
-                ex =>
-                {
-                    LogWorkflowExceptionStackTrace(fileName, workflowBuilder, exceptionCache, ex);
-                    workflowCompleted.Set();
-                },
-                () => workflowCompleted.Set());
-            workflowCompleted.WaitOne();
+            try
+            {
+                await SubscribeAsync(runtimeWorkflow, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                throw GetWorkflowException(ex, exceptionCache);
+            }
         }
 
         static IDisposable SubscribeRuntimeExceptionCache(WorkflowBuilder workflowBuilder, WorkflowRuntimeExceptionCache exceptionCache)
@@ -142,26 +154,13 @@ namespace Bonsai.Editor
             }
         }
 
-        public static void Run(string fileName, Dictionary<string, string> propertyAssignments, IObservable<TypeVisualizerDescriptor> visualizerProvider = null)
-        {
-            Run(fileName, propertyAssignments, visualizerProvider, layoutPath: null);
-        }
-
         public static void Run(
             string fileName,
             Dictionary<string, string> propertyAssignments,
             IObservable<TypeVisualizerDescriptor> visualizerProvider = null,
-            string layoutPath = null)
-        {
-            Run(fileName, propertyAssignments, visualizerProvider, layoutPath, debugger: true);
-        }
-
-        public static void Run(
-            string fileName,
-            Dictionary<string, string> propertyAssignments,
-            IObservable<TypeVisualizerDescriptor> visualizerProvider,
-            string layoutPath,
-            bool debugger)
+            string layoutPath = null,
+            bool debugger = true,
+            CancellationToken cancellationToken = default)
         {
             var workflowBuilder = LoadWorkflow(fileName);
             var settingsPath = Project.GetWorkflowSettingsDirectory(fileName);
@@ -179,14 +178,49 @@ namespace Bonsai.Editor
                 if (runLayout)
                 {
                     var layout = hasLayout ? VisualizerLayout.Load(layoutPath) : new VisualizerLayout();
-                    RunLayout(workflowBuilder, exceptionCache, propertyAssignments, visualizerProvider, layout, fileName, debugger);
+                    var previousContext = SynchronizationContext.Current;
+                    using var synchronizationContext = new WindowsFormsSynchronizationContext();
+                    SynchronizationContext.SetSynchronizationContext(synchronizationContext);
+                    try
+                    {
+                        var run = RunLayoutAsync(
+                            workflowBuilder,
+                            exceptionCache,
+                            propertyAssignments,
+                            visualizerProvider,
+                            layout,
+                            fileName,
+                            debugger,
+                            cancellationToken);
+                        using var applicationContext = new TaskApplicationContext(run);
+                        Application.Run(applicationContext);
+                        run.GetAwaiter().GetResult();
+                    }
+                    finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
                 }
-                else RunHeadless(workflowBuilder, exceptionCache, propertyAssignments, fileName);
+                else RunHeadlessAsync(workflowBuilder, exceptionCache, propertyAssignments, cancellationToken)
+                    .GetAwaiter()
+                    .GetResult();
             }
             catch (WorkflowException ex)
             {
-                LogWorkflowExceptionStackTrace(fileName, workflowBuilder, exceptionCache, ex);
+                throw CreateRunnerException(fileName, workflowBuilder, ex);
             }
+        }
+
+        static WorkflowRunnerException CreateRunnerException(
+            string fileName,
+            WorkflowBuilder workflowBuilder,
+            WorkflowException exception)
+        {
+            Exception error = exception;
+            while (error is WorkflowRuntimeException && error.InnerException != null)
+                error = error.InnerException;
+
+            var workflowStackTrace = new StringBuilder();
+            if (exception.Builder != null)
+                WriteWorkflowExceptionStackTrace(fileName, exception, workflowBuilder, workflowStackTrace);
+            return new WorkflowRunnerException(workflowStackTrace.ToString(), error);
         }
 
         public static bool Check(string fileName, Dictionary<string, string> propertyAssignments)
@@ -241,23 +275,6 @@ namespace Bonsai.Editor
             }
 
             return false;
-        }
-
-        static void LogWorkflowExceptionStackTrace(
-            string fileName,
-            WorkflowBuilder workflowBuilder,
-            WorkflowRuntimeExceptionCache exceptionCache,
-            Exception ex)
-        {
-            if (exceptionCache.TryGetWorkflowException(ex, out var workflowException))
-            {
-                var sb = new StringBuilder();
-                sb.AppendLine(ex.Message);
-                WriteWorkflowExceptionStackTrace(fileName, workflowException, workflowBuilder, sb);
-                Console.Error.WriteLine(sb);
-                Console.Error.WriteLine("   --- Runtime exception stack trace ---");
-            }
-            Console.Error.WriteLine(ex);
         }
 
         static void WriteWorkflowExceptionStackTrace(

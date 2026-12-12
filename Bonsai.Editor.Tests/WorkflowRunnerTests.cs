@@ -1,6 +1,7 @@
 ﻿using System;
 using System.IO;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Bonsai.Editor.Tests
@@ -25,6 +26,44 @@ namespace Bonsai.Editor.Tests
               </Workflow>
             </WorkflowBuilder>
             """;
+
+        const string InfiniteTimerWorkflow = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <WorkflowBuilder Version="2.9.0"
+                             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                             xmlns:rx="clr-namespace:Bonsai.Reactive;assembly=Bonsai.Core"
+                             xmlns="https://bonsai-rx.org/2018/workflow">
+              <Workflow>
+                <Nodes>
+                  <Expression xsi:type="Combinator">
+                    <Combinator xsi:type="rx:Timer">
+                      <rx:DueTime>PT0S</rx:DueTime>
+                      <rx:Period>PT0.01S</rx:Period>
+                    </Combinator>
+                  </Expression>
+                </Nodes>
+                <Edges />
+              </Workflow>
+            </WorkflowBuilder>
+            """;
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void Run_Cancellation_ThrowsOperationCanceled(bool debugger)
+        {
+            var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".bonsai");
+            File.WriteAllText(path, InfiniteTimerWorkflow);
+            try
+            {
+                using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+                OperationCanceledException exception = null;
+                try { WorkflowRunner.Run(path, new(), visualizerProvider: null, layoutPath: null, debugger, cancellation.Token); }
+                catch (OperationCanceledException ex) { exception = ex; }
+                Assert.IsNotNull(exception);
+            }
+            finally { File.Delete(path); }
+        }
 
         [TestMethod]
         [DataRow("IncludeWorkflowBuildException.bonsai", "NestedWorkflowBuildException.bonsai")]
@@ -73,7 +112,9 @@ namespace Bonsai.Editor.Tests
 
         static string RunAndCaptureError(string fileName)
         {
-            return CaptureError(() => WorkflowRunner.Run(fileName, new(), visualizerProvider: null));
+            try { WorkflowRunner.Run(fileName, new()); }
+            catch (WorkflowRunnerException ex) { return ex.ToString(); }
+            return string.Empty;
         }
 
         static string CaptureError(Action action)

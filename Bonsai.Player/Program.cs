@@ -11,7 +11,7 @@ namespace Bonsai.Player
 {
     class Program
     {
-        static async Task Main(string[] args)
+        static async Task<int> Main(string[] args)
         {
             var filePath = new Argument<FileInfo>("WORKFLOW")
             {
@@ -40,7 +40,7 @@ namespace Bonsai.Player
 
                 await workflowBuilder.Workflow.BuildObservable();
             });
-            await rootCommand.Parse(args).InvokeAsync();
+            return await rootCommand.Parse(args).InvokeAsync();
         }
     }
 }
