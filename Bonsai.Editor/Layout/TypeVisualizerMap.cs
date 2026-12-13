@@ -3,7 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Bonsai.Design
+namespace Bonsai.Editor.Layout
 {
     class TypeVisualizerMap
     {

@@ -2,7 +2,7 @@
 
 namespace Bonsai.Editor.Diagnostics
 {
-    internal struct NotificationCounter
+    struct NotificationCounter
     {
         private long count;
         private long lastCount;

@@ -1,6 +1,6 @@
 ﻿namespace Bonsai.Editor
 {
-    public enum EditorResult
+    internal enum EditorResult
     {
         Exit,
         ManagePackages,

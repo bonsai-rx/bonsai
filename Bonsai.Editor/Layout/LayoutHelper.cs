@@ -1,4 +1,5 @@
 ﻿using Bonsai.Dag;
+using Bonsai.Design;
 using Bonsai.Editor.GraphModel;
 using Bonsai.Expressions;
 using System;
@@ -8,7 +9,7 @@ using System.Linq;
 using System.Xml.Linq;
 using System.Xml.Serialization;
 
-namespace Bonsai.Design
+namespace Bonsai.Editor.Layout
 {
     static class LayoutHelper
     {

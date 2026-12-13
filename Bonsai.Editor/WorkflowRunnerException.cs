@@ -2,7 +2,7 @@
 
 namespace Bonsai.Editor
 {
-    sealed class WorkflowRunnerException : Exception
+    internal sealed class WorkflowRunnerException : Exception
     {
         public WorkflowRunnerException(string workflowStackTrace, Exception innerException)
             : base(innerException.Message, innerException)

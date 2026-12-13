@@ -5,18 +5,11 @@ namespace Bonsai.Editor
 {
     [Serializable]
     [DebuggerDisplay("Name = {Name}, Namespace = {Namespace}")]
-    public struct WorkflowElementDescriptor
+    internal struct WorkflowElementDescriptor
     {
         public string Name { get; set; }
 
         public string Namespace { get; set; }
-
-        [Obsolete]
-        public string AssemblyQualifiedName
-        {
-            get { return FullyQualifiedName; }
-            set { FullyQualifiedName = value; }
-        }
 
         public string FullyQualifiedName { get; set; }
 

@@ -6,7 +6,7 @@ using Bonsai.Expressions;
 
 namespace Bonsai.Editor.Docking
 {
-    internal class NavigateToolWindow : EditorToolWindow
+    class NavigateToolWindow : EditorToolWindow
     {
         static readonly object EventNavigate = new();
 

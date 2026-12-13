@@ -6,7 +6,7 @@ using Bonsai.Expressions;
 
 namespace Bonsai.Editor.Diagnostics
 {
-    internal class WorkflowMeter : IDisposable
+    class WorkflowMeter : IDisposable
     {
         readonly Dictionary<ExpressionBuilder, WorkflowElementCounter> counters;
 

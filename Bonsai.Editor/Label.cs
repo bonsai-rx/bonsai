@@ -3,7 +3,7 @@ using System.Windows.Forms;
 
 namespace Bonsai.Editor
 {
-    internal class Label : System.Windows.Forms.Label
+    class Label : System.Windows.Forms.Label
     {
         protected override void ScaleControl(SizeF factor, BoundsSpecified specified)
         {

@@ -1,20 +1,40 @@
 ﻿using System.Xml;
 using System.Xml.Serialization;
 
-namespace Bonsai.Design
+namespace Bonsai.Editor.Layout
 {
+    /// <summary>
+    /// Represents the layout of the visualizer windows of a workflow, as stored in its layout file.
+    /// </summary>
     public class VisualizerLayout
     {
+        /// <summary>
+        /// Gets or sets the version of the editor that saved the layout.
+        /// </summary>
         [XmlAttribute]
         public string Version { get; set; }
 
+        /// <summary>
+        /// Gets the collection of visualizer window settings for the nodes of the workflow.
+        /// </summary>
         [XmlElement(nameof(WindowSettings))]
         public VisualizerWindowSettingsCollection WindowSettings { get; } = new VisualizerWindowSettingsCollection();
 
+        /// <summary>
+        /// Gets or sets the collection of visualizer window settings stored in the legacy layout format.
+        /// </summary>
         // [Obsolete]
         [XmlElement(nameof(DialogSettings))]
         public VisualizerWindowSettingsCollection DialogSettings { get; set; }
 
+        /// <summary>
+        /// Loads a visualizer layout from the specified file.
+        /// </summary>
+        /// <param name="uri">The path or URI of the layout file.</param>
+        /// <returns>
+        /// The loaded visualizer layout, with any settings stored in the legacy layout format moved to
+        /// <see cref="WindowSettings"/>.
+        /// </returns>
         public static VisualizerLayout Load(string uri)
         {
             using var reader = XmlReader.Create(uri);
@@ -43,7 +63,7 @@ namespace Bonsai.Design
             }
         }
 
-        public static XmlSerializer Serializer
+        internal static XmlSerializer Serializer
         {
             get { return SerializerFactory.instance; }
         }

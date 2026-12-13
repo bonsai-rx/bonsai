@@ -8,7 +8,7 @@ using Bonsai.Expressions;
 
 namespace Bonsai.Editor
 {
-    public static class WorkflowExporter
+    internal static class WorkflowExporter
     {
         public static void ExportImage(string fileName, string imageFileName)
         {

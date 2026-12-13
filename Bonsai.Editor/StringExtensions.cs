@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Bonsai.Editor
 {
-    internal static class StringExtensions
+    static class StringExtensions
     {
         static bool IsLowerToUpperCase(char a, char b)
         {

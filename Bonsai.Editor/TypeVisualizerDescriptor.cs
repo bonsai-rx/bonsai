@@ -4,7 +4,7 @@ using System.Reflection;
 namespace Bonsai.Editor
 {
     [Serializable]
-    public class TypeVisualizerDescriptor
+    internal class TypeVisualizerDescriptor
     {
         public string VisualizerTypeName;
         public string TargetTypeName;

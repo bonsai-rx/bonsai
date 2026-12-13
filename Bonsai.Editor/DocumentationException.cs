@@ -2,7 +2,7 @@
 
 namespace Bonsai.Editor
 {
-    internal sealed class DocumentationException : Exception
+    sealed class DocumentationException : Exception
     {
         public DocumentationException()
             : base()

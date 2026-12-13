@@ -8,7 +8,7 @@ using WeifenLuo.WinFormsUI.Docking;
 namespace Bonsai.Editor.Docking
 {
     [ToolboxItem(false)]
-    internal class WorkflowDockPaneStrip : DockPaneStripBase
+    class WorkflowDockPaneStrip : DockPaneStripBase
     {
         private class TabWorkflow : Tab
         {

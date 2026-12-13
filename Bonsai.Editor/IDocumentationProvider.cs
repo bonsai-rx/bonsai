@@ -1,6 +1,6 @@
 ﻿namespace Bonsai.Editor
 {
-    interface IDocumentationProvider
+    internal interface IDocumentationProvider
     {
         string GetDocumentationUrl(string assemblyName);
     }

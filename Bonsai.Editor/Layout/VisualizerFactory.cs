@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using Bonsai.Expressions;
 
-namespace Bonsai.Design
+namespace Bonsai.Editor.Layout
 {
     class VisualizerFactory
     {
