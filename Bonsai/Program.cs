@@ -17,7 +17,7 @@ namespace Bonsai
         const string RepositoryPath = "Packages";
         const string ExtensionsPath = "Extensions";
         internal const int NormalExitCode = 0;
-        internal const int ErrorExitCode = -1;
+        internal const int ErrorExitCode = 1;
         internal const int InterruptExitCode = 130;
 
         /// <summary>

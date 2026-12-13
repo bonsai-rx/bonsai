@@ -93,6 +93,24 @@ public sealed class LauncherTests
     }
 
     [TestMethod]
+    public void LaunchWorkflowCheck_MissingWorkflowFile_ReportsMessageOnly()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".bonsai");
+        var output = CaptureError(() => Launcher.LaunchWorkflowCheck(path, new()), out var exitCode);
+        Assert.AreEqual(Program.ErrorExitCode, exitCode);
+        Assert.AreEqual($"The workflow file '{path}' does not exist.{Environment.NewLine}", output);
+    }
+
+    [TestMethod]
+    public void LaunchExportImage_MissingWorkflowFile_ReportsMessageOnly()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".bonsai");
+        var output = CaptureError(() => Launcher.LaunchExportImage(path, "image.svg", packageConfiguration: null), out var exitCode);
+        Assert.AreEqual(Program.ErrorExitCode, exitCode);
+        Assert.AreEqual($"The workflow file '{path}' does not exist.{Environment.NewLine}", output);
+    }
+
+    [TestMethod]
     public void LaunchWorkflowCheck_ValidPropertyValue_ReturnsNormalExit()
     {
         var output = CheckWorkflow(ExternalizedTimerWorkflow, out var exitCode, ("DueTime", "00:00:01"));
