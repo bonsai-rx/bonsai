@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Reactive.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -61,6 +62,61 @@ namespace Bonsai.Editor.Tests
                 try { WorkflowRunner.Run(path, new(), visualizerProvider: null, layoutPath: null, debugger, cancellation.Token); }
                 catch (OperationCanceledException ex) { exception = ex; }
                 Assert.IsNotNull(exception);
+            }
+            finally { File.Delete(path); }
+        }
+
+        [TestMethod]
+        public void Run_LayoutRun_LoadsVisualizersBeforeSynchronizationContext()
+        {
+            // Visualizer types load before the runner installs its own synchronization context,
+            // since loading them enables visual styles, which fails once a window handle exists.
+            var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".bonsai");
+            var layoutPath = Path.ChangeExtension(path, ".layout");
+            File.WriteAllText(path, InfiniteTimerWorkflow);
+            File.WriteAllText(layoutPath, "<VisualizerLayout />");
+            try
+            {
+                var callerContext = SynchronizationContext.Current;
+                SynchronizationContext providerContext = null;
+                var visualizerProvider = Observable.Defer(() =>
+                {
+                    providerContext = SynchronizationContext.Current;
+                    return Observable.Throw<TypeVisualizerDescriptor>(new InvalidOperationException());
+                });
+
+                Assert.ThrowsException<InvalidOperationException>(
+                    () => WorkflowRunner.Run(path, new(), visualizerProvider, layoutPath, debugger: false));
+                Assert.AreSame(callerContext, providerContext);
+            }
+            finally
+            {
+                File.Delete(path);
+                File.Delete(layoutPath);
+            }
+        }
+
+        [TestMethod]
+        public void Run_WithoutLayout_SkipsVisualizerProvider()
+        {
+            // A run without visualizers never loads visualizer types, so it does not depend on
+            // Windows Forms.
+            var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".bonsai");
+            var layoutPath = Path.ChangeExtension(path, ".layout");
+            File.WriteAllText(path, InfiniteTimerWorkflow);
+            try
+            {
+                var subscribed = false;
+                var visualizerProvider = Observable.Defer(() =>
+                {
+                    subscribed = true;
+                    return Observable.Empty<TypeVisualizerDescriptor>();
+                });
+
+                using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+                try { WorkflowRunner.Run(path, new(), visualizerProvider, layoutPath, debugger: false, cancellation.Token); }
+                catch (OperationCanceledException) { }
+                Assert.IsFalse(subscribed);
             }
             finally { File.Delete(path); }
         }
