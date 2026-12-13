@@ -118,6 +118,35 @@ public sealed class BonsaiCommandTests
     }
 
     [TestMethod]
+    [DataRow("--gallery")]
+    [DataRow("--no-boot")]
+    [DataRow("--package-manager")]
+    [DataRow("--package-manager:updates")]
+    [DataRow("--export-package", "workflow.bonsai")]
+    [DataRow("workflow.bonsai")]
+    public void TargetsLocalEnvironment_UserLaunch_ReturnsTrue(params string[] args)
+    {
+        var parseResult = command.Parse(args);
+        AssertNoErrors(parseResult);
+        Assert.IsTrue(command.TargetsLocalEnvironment(parseResult));
+    }
+
+    [TestMethod]
+    [DataRow("--init")]
+    [DataRow("--info")]
+    [DataRow("--package-manager", "--no-env")]
+    [DataRow("--reload-editor", "--@pipe", "pipe")]
+    [DataRow("--package-manager", "--@pipe", "pipe")]
+    public void TargetsLocalEnvironment_RelaunchOrEnvironmentCommand_ReturnsFalse(params string[] args)
+    {
+        // A process started by the bootstrapper carries a pipe and must keep running in the
+        // installation that started it, which honors a --no-env given to the first launch.
+        var parseResult = command.Parse(args);
+        AssertNoErrors(parseResult);
+        Assert.IsFalse(command.TargetsLocalEnvironment(parseResult));
+    }
+
+    [TestMethod]
     public void Parse_InlinePropertyValue_ReadsAssignment()
     {
         var parseResult = command.Parse(["--property:A=1"]);
