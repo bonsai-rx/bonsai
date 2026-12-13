@@ -48,7 +48,6 @@ namespace Bonsai
 
             var bootstrap = launchResult == EditorResult.Exit && !parseResult.GetValue(command.SuppressBootstrap);
             var updatePackages = packageManagerResult?.GetValueOrDefault<string>() == BonsaiCommand.PackageManagerUpdates;
-            var selectEnvironment = !parseResult.GetValue(command.SuppressEnvironment);
             var createEnvironment = parseResult.GetValue(command.InitializeEnvironment);
             var displayEnvironmentInfo = parseResult.GetValue(command.DisplayEnvironmentInfo);
             var debugScripts = parseResult.GetValue(command.DebugScripts);
@@ -71,6 +70,25 @@ namespace Bonsai
             var editorPackageName = new PackageIdentity(editorPackageId, editorPackageVersion);
             var editorRepositoryPath = Path.Combine(editorFolder, RepositoryPath);
             var editorExtensionsPath = Path.Combine(editorFolder, ExtensionsPath);
+
+            if (command.TargetsLocalEnvironment(parseResult) &&
+                EnvironmentSelector.TryGetLocalBootstrapper(initialFileName, out BootstrapperInfo localBootstrapper) &&
+                localBootstrapper.Path != editorPath)
+            {
+                IEnvironmentBootstrapper bootstrapper = launchEditor
+                    ? new EditorEnvironmentBootstrapper()
+                    : new ConsoleEnvironmentBootstrapper();
+
+                if (!bootstrapper.EnsureBoostrapperExecutableAsync(localBootstrapper).Result)
+                    return ErrorExitCode;
+
+                var bootstrapperArgs = new List<string>(args);
+                // Suppress environment select only in versions with the feature
+                if (NuGetVersion.Parse(localBootstrapper.Version) > SemanticVersion.Parse("2.8.5"))
+                    bootstrapperArgs.Add(command.SuppressEnvironment.Name);
+
+                return EnvironmentSelector.RunProcess(localBootstrapper.Path, bootstrapperArgs);
+            }
 
             var packageConfiguration = ConfigurationHelper.Load();
             if (!bootstrap)
@@ -186,24 +204,6 @@ namespace Bonsai
                     .GetForwardedArguments(parseResult)
                     .Append(command.SuppressEnvironment.Name);
                 return EnvironmentSelector.RunProcess(bootstrapperPath, bootstrapperArgs);
-            }
-            else if (selectEnvironment &&
-                    EnvironmentSelector.TryGetLocalBootstrapper(initialFileName, out BootstrapperInfo bootstrapperInfo) &&
-                    bootstrapperInfo.Path != editorPath)
-            {
-                IEnvironmentBootstrapper bootstrapper = launchEditor
-                    ? new EditorEnvironmentBootstrapper()
-                    : new ConsoleEnvironmentBootstrapper();
-
-                if (!bootstrapper.EnsureBoostrapperExecutableAsync(bootstrapperInfo).Result)
-                    return ErrorExitCode;
-
-                var bootstrapperArgs = new List<string>(args);
-                // Suppress environment select only in versions with the feature
-                if (NuGetVersion.Parse(bootstrapperInfo.Version) > SemanticVersion.Parse("2.8.5"))
-                    bootstrapperArgs.Add(command.SuppressEnvironment.Name);
-
-                return EnvironmentSelector.RunProcess(bootstrapperInfo.Path, bootstrapperArgs);
             }
             else
             {

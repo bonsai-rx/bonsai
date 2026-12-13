@@ -230,6 +230,14 @@ namespace Bonsai
             return parseResult;
         }
 
+        public bool TargetsLocalEnvironment(ParseResult parseResult)
+        {
+            return !parseResult.GetValue(SuppressEnvironment) &&
+                parseResult.GetValue(Pipe) is null &&
+                !parseResult.GetValue(InitializeEnvironment) &&
+                !parseResult.GetValue(DisplayEnvironmentInfo);
+        }
+
         public IEnumerable<string> GetForwardedArguments(ParseResult parseResult)
         {
             foreach (var getArguments in forwardedOptions)
