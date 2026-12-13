@@ -1,6 +1,6 @@
 ﻿namespace Bonsai.Editor
 {
-    public enum LoadAction
+    internal enum LoadAction
     {
         None,
         Start,

@@ -5,7 +5,7 @@ using Bonsai.Expressions;
 
 namespace Bonsai.Editor.Diagnostics
 {
-    internal class WorkflowElementCounter : IDisposable
+    class WorkflowElementCounter : IDisposable
     {
         readonly IDisposable subscription;
         private NotificationCounter subscribeCounter;

@@ -2,7 +2,7 @@
 
 namespace Bonsai.Editor.Docking
 {
-    internal class InvalidDockContent : DockContent
+    class InvalidDockContent : DockContent
     {
     }
 }

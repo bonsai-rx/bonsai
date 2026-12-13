@@ -3,7 +3,7 @@ using Bonsai.Expressions;
 
 namespace Bonsai.Editor.GraphModel
 {
-    internal class WorkflowQueryResult
+    class WorkflowQueryResult
     {
         public WorkflowQueryResult(ExpressionBuilder builder, WorkflowEditorPath path)
         {

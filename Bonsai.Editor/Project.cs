@@ -8,7 +8,7 @@ using Bonsai.Design;
 
 namespace Bonsai.Editor
 {
-    static class Project
+    internal static class Project
     {
         internal const string DefaultWorkflowNamespace = "Unspecified";
         internal const string BonsaiExtension = ".bonsai";

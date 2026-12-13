@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Bonsai.Core.Tests;
 using Bonsai.Design;
+using Bonsai.Editor.Layout;
 using Bonsai.Expressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 

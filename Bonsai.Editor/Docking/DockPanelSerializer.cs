@@ -7,7 +7,7 @@ using WeifenLuo.WinFormsUI.Docking;
 
 namespace Bonsai.Editor.Docking
 {
-    internal static class DockPanelSerializer
+    static class DockPanelSerializer
     {
         const char ContentTypeSeparator = ':';
 

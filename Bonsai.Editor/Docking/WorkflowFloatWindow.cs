@@ -6,7 +6,7 @@ using WeifenLuo.WinFormsUI.Docking;
 
 namespace Bonsai.Editor.Docking
 {
-    internal class WorkflowFloatWindow : FloatWindow
+    class WorkflowFloatWindow : FloatWindow
     {
         const int WM_CLOSE = 0x0010;
         CommandExecutor commandExecutor;

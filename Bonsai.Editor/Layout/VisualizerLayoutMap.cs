@@ -2,12 +2,13 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using Bonsai.Design;
 using Bonsai.Editor;
 using Bonsai.Expressions;
 
-namespace Bonsai.Design
+namespace Bonsai.Editor.Layout
 {
-    internal class VisualizerLayoutMap : IEnumerable<VisualizerWindowSettings>
+    class VisualizerLayoutMap : IEnumerable<VisualizerWindowSettings>
     {
         readonly TypeVisualizerMap typeVisualizerMap;
         Dictionary<InspectBuilder, VisualizerWindowSettings> lookup;

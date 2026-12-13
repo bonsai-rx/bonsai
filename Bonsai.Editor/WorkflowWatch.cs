@@ -6,7 +6,7 @@ using Bonsai.Expressions;
 
 namespace Bonsai.Editor
 {
-    internal class WorkflowWatch
+    class WorkflowWatch
     {
         const int WatchPeriod = 100;
         readonly Timer watchTimer = new() { Interval = WatchPeriod };

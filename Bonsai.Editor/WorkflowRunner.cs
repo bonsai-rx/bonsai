@@ -1,5 +1,6 @@
 ﻿using Bonsai.Design;
 using Bonsai.Editor.GraphModel;
+using Bonsai.Editor.Layout;
 using Bonsai.Editor.Properties;
 using Bonsai.Expressions;
 using System;
@@ -16,7 +17,7 @@ using System.Xml;
 
 namespace Bonsai.Editor
 {
-    public class WorkflowRunner
+    internal class WorkflowRunner
     {
         static async Task RunLayoutAsync(
             WorkflowBuilder workflowBuilder,

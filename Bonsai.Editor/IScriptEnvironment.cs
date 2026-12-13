@@ -3,7 +3,7 @@ using System.Reflection;
 
 namespace Bonsai.Editor
 {
-    interface IScriptEnvironment
+    internal interface IScriptEnvironment
     {
         string ProjectFullPath { get; }
 

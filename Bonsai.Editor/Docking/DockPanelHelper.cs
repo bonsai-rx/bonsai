@@ -8,7 +8,7 @@ using WeifenLuo.WinFormsUI.Docking;
 
 namespace Bonsai.Editor.Docking
 {
-    internal static class DockPanelHelper
+    static class DockPanelHelper
     {
         public static TDockContent CreateDynamicContent<TDockContent>(
             this DockPanel dockPanel,

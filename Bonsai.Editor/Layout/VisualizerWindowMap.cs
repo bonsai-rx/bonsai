@@ -4,9 +4,9 @@ using System.Collections.Generic;
 using System.Windows.Forms;
 using Bonsai.Expressions;
 
-namespace Bonsai.Design
+namespace Bonsai.Editor.Layout
 {
-    internal class VisualizerWindowMap : IEnumerable<VisualizerWindowLauncher>
+    class VisualizerWindowMap : IEnumerable<VisualizerWindowLauncher>
     {
         readonly TypeVisualizerMap typeVisualizerMap;
         readonly Dictionary<InspectBuilder, VisualizerWindowLauncher> lookup;

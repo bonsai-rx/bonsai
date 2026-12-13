@@ -4,7 +4,7 @@ using WeifenLuo.WinFormsUI.Docking;
 
 namespace Bonsai.Editor.Docking
 {
-    internal class WorkflowFloatWindowFactory : DockPanelExtender.IFloatWindowFactory
+    class WorkflowFloatWindowFactory : DockPanelExtender.IFloatWindowFactory
     {
         readonly IServiceProvider serviceProvider;
 

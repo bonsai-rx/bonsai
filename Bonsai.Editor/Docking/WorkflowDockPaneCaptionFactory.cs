@@ -2,7 +2,7 @@
 
 namespace Bonsai.Editor.Docking
 {
-    internal class WorkflowDockPaneCaptionFactory : DockPanelExtender.IDockPaneCaptionFactory
+    class WorkflowDockPaneCaptionFactory : DockPanelExtender.IDockPaneCaptionFactory
     {
         public DockPaneCaptionBase CreateDockPaneCaption(DockPane pane)
         {

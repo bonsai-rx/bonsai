@@ -1,8 +1,9 @@
 ﻿using System;
 using System.Drawing;
 using System.Windows.Forms;
+using Bonsai.Design;
 
-namespace Bonsai.Design
+namespace Bonsai.Editor.Layout
 {
     abstract class WindowLauncher
     {

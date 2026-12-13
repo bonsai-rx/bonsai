@@ -4,7 +4,7 @@ using WeifenLuo.WinFormsUI.Docking;
 
 namespace Bonsai.Editor.Docking
 {
-    internal class EditorToolWindow : DockContent
+    class EditorToolWindow : DockContent
     {
         readonly IServiceProvider serviceProvider;
         readonly ThemeRenderer themeRenderer;

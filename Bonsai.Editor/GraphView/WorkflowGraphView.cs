@@ -15,6 +15,7 @@ using System.Reactive.Disposables;
 using Bonsai.Editor.Themes;
 using Bonsai.Design;
 using Bonsai.Editor.GraphModel;
+using Bonsai.Editor.Layout;
 using Bonsai.Editor.Diagnostics;
 using System.Xml;
 

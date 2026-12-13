@@ -3,7 +3,7 @@ using System.Windows.Forms;
 
 namespace Bonsai.Editor
 {
-    internal class TableLayoutPanel : System.Windows.Forms.TableLayoutPanel
+    class TableLayoutPanel : System.Windows.Forms.TableLayoutPanel
     {
         protected override void ScaleControl(SizeF factor, BoundsSpecified specified)
         {

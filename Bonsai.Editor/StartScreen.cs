@@ -10,7 +10,7 @@ using System.Windows.Forms;
 
 namespace Bonsai.Editor
 {
-    public partial class StartScreen : Form
+    internal partial class StartScreen : Form
     {
         bool tabSelect;
         readonly List<Image> customImages = new List<Image>();

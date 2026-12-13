@@ -9,7 +9,7 @@ using Bonsai.Editor.Properties;
 
 namespace Bonsai.Editor.Docking
 {
-    internal class WorkflowDockPaneCaption : DockPaneCaptionBase
+    class WorkflowDockPaneCaption : DockPaneCaptionBase
     {
         #region Constants
 

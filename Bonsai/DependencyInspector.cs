@@ -1,5 +1,5 @@
 ﻿using Bonsai.Configuration;
-using Bonsai.Design;
+using Bonsai.Editor.Layout;
 using Bonsai.NuGet;
 using NuGet.Packaging;
 using NuGet.Packaging.Core;

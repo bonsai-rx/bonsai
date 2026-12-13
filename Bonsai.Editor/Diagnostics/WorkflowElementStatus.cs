@@ -1,6 +1,6 @@
 ﻿namespace Bonsai.Editor.Diagnostics
 {
-    internal enum WorkflowElementStatus
+    enum WorkflowElementStatus
     {
         Ready,
         Active,

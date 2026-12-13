@@ -6,8 +6,9 @@ using System.Windows.Forms;
 using Bonsai.Editor.GraphModel;
 using System.Linq;
 using Bonsai.Editor;
+using Bonsai.Design;
 
-namespace Bonsai.Design
+namespace Bonsai.Editor.Layout
 {
     class VisualizerWindowLauncher : WindowLauncher, ITypeVisualizerContext
     {

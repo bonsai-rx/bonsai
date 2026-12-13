@@ -23,13 +23,14 @@ using Bonsai.Editor.Scripting;
 using Bonsai.Editor.Themes;
 using Bonsai.Editor.GraphView;
 using Bonsai.Editor.GraphModel;
+using Bonsai.Editor.Layout;
 using System.Threading.Tasks;
 using System.Threading;
 using System.Net;
 
 namespace Bonsai.Editor
 {
-    public partial class EditorForm : Form
+    internal partial class EditorForm : Form
     {
         const float DefaultEditorScale = 1.0f;
         const string EditorUid = "editor";
@@ -202,31 +203,6 @@ namespace Bonsai.Editor
         }
 
         #region Loading
-
-        [Obsolete]
-        public bool LaunchPackageManager
-        {
-            get { return EditorResult == EditorResult.ManagePackages; }
-            set
-            {
-                if (value) EditorResult = EditorResult.ManagePackages;
-                else EditorResult = EditorResult.Exit;
-            }
-        }
-
-        [Obsolete]
-        public string InitialFileName
-        {
-            get { return FileName; }
-            set { FileName = value; }
-        }
-
-        [Obsolete]
-        public bool StartOnLoad
-        {
-            get { return LoadAction != LoadAction.None; }
-            set { LoadAction = value ? LoadAction.Start : LoadAction.None; }
-        }
 
         public EditorResult EditorResult { get; set; }
 

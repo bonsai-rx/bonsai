@@ -8,7 +8,7 @@ using Bonsai.Expressions;
 
 namespace Bonsai.Editor
 {
-    internal class WorkflowWatchMap
+    class WorkflowWatchMap
     {
         readonly HashSet<InspectBuilder> watchSet = new();
 
