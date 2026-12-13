@@ -46,6 +46,78 @@ public sealed class BonsaiCommandTests
     }
 
     [TestMethod]
+    public void Parse_UnknownOptionWithoutWorkflow_ReportsError()
+    {
+        // An unknown option must not be taken as the workflow file when no workflow is specified.
+        var parseResult = command.Parse(["--strat"]);
+        AssertError(parseResult, "Unrecognized command or argument '--strat'.");
+    }
+
+    [TestMethod]
+    [DataRow("--check")]
+    [DataRow("--export-image", "workflow.svg")]
+    public void Parse_WorkflowActionWithoutWorkflow_ReportsError(params string[] args)
+    {
+        var parseResult = command.Parse(args);
+        AssertError(parseResult, $"The {args[0]} option requires a workflow file.");
+    }
+
+    [TestMethod]
+    public void Parse_CheckWithFolder_ReportsError()
+    {
+        var parseResult = command.Parse(["--check", Path.GetTempPath()]);
+        AssertError(parseResult, "The --check option requires a workflow file.");
+    }
+
+    [TestMethod]
+    [DataRow("-calibration.bonsai")]
+    [DataRow("-Calibration.BONSAI")]
+    public void Parse_WorkflowStartingWithDash_ReadsWorkflow(string fileName)
+    {
+        var parseResult = command.Parse([fileName]);
+        AssertNoErrors(parseResult);
+        Assert.AreEqual(Path.GetFullPath(fileName), parseResult.GetValue(command.Workflow).FullName);
+    }
+
+    [TestMethod]
+    public void Parse_ExistingFolderStartingWithDash_ReadsWorkingDirectory()
+    {
+        var folderName = "-" + Path.GetRandomFileName();
+        Directory.CreateDirectory(folderName);
+        try
+        {
+            var parseResult = command.Parse([folderName]);
+            AssertNoErrors(parseResult);
+            Assert.AreEqual(Path.GetFullPath(folderName), parseResult.GetValue(command.Workflow).FullName);
+        }
+        finally { Directory.Delete(folderName); }
+    }
+
+    [TestMethod]
+    public void Invoke_ParseError_WritesErrorWithoutHelp()
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var parseResult = command.Parse(["--strat"]);
+        var exitCode = parseResult.Invoke(new() { Output = output, Error = error });
+        Assert.AreEqual(Program.ErrorExitCode, exitCode);
+        StringAssert.Contains(error.ToString(), "Unrecognized command or argument '--strat'.");
+        Assert.IsFalse(output.ToString().Contains("Usage:"), output.ToString());
+    }
+
+    [TestMethod]
+    public void Invoke_HelpOption_WritesHelp()
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var parseResult = command.Parse(["--help"]);
+        var exitCode = parseResult.Invoke(new() { Output = output, Error = error });
+        Assert.AreEqual(Program.NormalExitCode, exitCode);
+        StringAssert.Contains(output.ToString(), "Usage:");
+        Assert.AreEqual(string.Empty, error.ToString());
+    }
+
+    [TestMethod]
     public void Parse_InlinePropertyValue_ReadsAssignment()
     {
         var parseResult = command.Parse(["--property:A=1"]);
@@ -156,6 +228,17 @@ public sealed class BonsaiCommandTests
     }
 
     [TestMethod]
+    [DataRow("0")]
+    [DataRow("-1")]
+    [DataRow("NaN")]
+    [DataRow("Infinity")]
+    public void Parse_NonPositiveEditorScale_ReportsError(string scale)
+    {
+        var parseResult = command.Parse(["--editor-scale", scale]);
+        AssertError(parseResult, $"'{scale}'");
+    }
+
+    [TestMethod]
     public void Parse_ConcatenatedAlias_SelectsOption()
     {
         var parseResult = command.Parse(["--startnodebug"]);
@@ -221,10 +304,10 @@ public sealed class BonsaiCommandTests
     [TestMethod]
     public void GetForwardedArguments_Reparse_ReproducesArguments()
     {
-        var parseResult = command.Parse(["-l", "lib", "-c", "-vl", "layout.xml", "-ei", "image.svg", "-es", "2"]);
+        var parseResult = command.Parse(["-l", "lib", "-c", "-vl", "layout.xml", "-ei", "image.svg", "-es", "2", "workflow.bonsai"]);
         AssertNoErrors(parseResult);
         var forwardedArgs = command.GetForwardedArguments(parseResult).ToArray();
-        var reparseResult = command.Parse(forwardedArgs);
+        var reparseResult = command.Parse([.. forwardedArgs, "workflow.bonsai"]);
         AssertNoErrors(reparseResult);
         CollectionAssert.AreEqual(forwardedArgs, command.GetForwardedArguments(reparseResult).ToArray());
     }

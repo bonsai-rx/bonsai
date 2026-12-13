@@ -44,11 +44,12 @@ namespace Bonsai.Editor.Tests
         }
 
         [TestMethod]
-        public void Run_MissingFile_ThrowsArgumentExceptionWithFileName()
+        public void Run_MissingFile_ThrowsFileNotFoundException()
         {
             var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".bonsai");
-            var exception = Assert.ThrowsException<ArgumentException>(
+            var exception = Assert.ThrowsException<FileNotFoundException>(
                 () => WorkflowRunner.Run(path, new(), visualizerProvider: null));
+            Assert.AreEqual(path, exception.FileName);
             StringAssert.Contains(exception.Message, Path.GetFileName(path));
         }
     }

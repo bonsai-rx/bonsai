@@ -327,8 +327,16 @@ namespace Bonsai
                 return Program.NormalExitCode;
             }
 
-            WorkflowExporter.ExportImage(fileName, imageFileName);
-            return Program.NormalExitCode;
+            try
+            {
+                WorkflowExporter.ExportImage(fileName, imageFileName);
+                return Program.NormalExitCode;
+            }
+            catch (Exception ex) when (IsLaunchError(ex))
+            {
+                WriteLaunchError(ex);
+                return Program.ErrorExitCode;
+            }
         }
 
         internal static int LaunchWorkflowCheck(string fileName, Dictionary<string, string> propertyAssignments)
@@ -355,6 +363,7 @@ namespace Bonsai
         static bool IsLaunchError(Exception ex)
         {
             return ex is ArgumentException ||
+                ex is FileNotFoundException ||
                 ex is InvalidOperationException ||
                 ex is KeyNotFoundException ||
                 ex is FormatException;

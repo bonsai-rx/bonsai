@@ -19,7 +19,7 @@ namespace Bonsai.Editor
 
             if (!File.Exists(fileName))
             {
-                throw new ArgumentException(string.Format(Resources.OpenWorkflow_FileNotFound, fileName), nameof(fileName));
+                throw new FileNotFoundException(string.Format(Resources.OpenWorkflow_FileNotFound, fileName), fileName);
             }
 
             if (string.IsNullOrEmpty(imageFileName))

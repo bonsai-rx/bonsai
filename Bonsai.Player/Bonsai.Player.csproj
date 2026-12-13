@@ -6,6 +6,7 @@
     <Description>A tool for running Bonsai workflows from the command-line.</Description>
     <PackageTags>$(PackageTags) Player</PackageTags>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <PackageLicenseUrl></PackageLicenseUrl>
     <PackageIcon>icon.png</PackageIcon>

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.CommandLine;
+using System.CommandLine.Invocation;
 using System.CommandLine.Parsing;
 using System.Globalization;
 using System.IO;
@@ -27,6 +28,7 @@ namespace Bonsai
                 Description = "The workflow file to open, or a folder to use as the working directory.",
                 Arity = ArgumentArity.ZeroOrOne
             };
+            Workflow.Validators.Add(ValidateWorkflow);
 
             Start = new Option<bool>("--start", "-s")
             {
@@ -175,6 +177,7 @@ namespace Bonsai
             Add(SuppressBootstrap);
             Add(ReloadEditor);
             Add(Pipe);
+            Validators.Add(ValidateWorkflowActions);
         }
 
         public Argument<FileSystemInfo> Workflow { get; }
@@ -221,7 +224,10 @@ namespace Bonsai
 
         public ParseResult Parse(string[] args)
         {
-            return Parse(args, ParserConfiguration);
+            var parseResult = Parse(args, ParserConfiguration);
+            if (parseResult.Action is ParseErrorAction errorAction)
+                errorAction.ShowHelp = false;
+            return parseResult;
         }
 
         public IEnumerable<string> GetForwardedArguments(ParseResult parseResult)
@@ -270,13 +276,41 @@ namespace Bonsai
             };
         }
 
+        void ValidateWorkflowActions(CommandResult result)
+        {
+            var workflowResult = result.GetResult(Workflow);
+            if (workflowResult?.Tokens.Count > 0 && !Directory.Exists(workflowResult.Tokens[0].Value))
+                return;
+
+            foreach (var option in new Option[] { Check, ExportImage })
+            {
+                if (result.GetResult(option) is { Implicit: false })
+                    result.AddError($"The {option.Name} option requires a workflow file.");
+            }
+        }
+
+        static void ValidateWorkflow(ArgumentResult result)
+        {
+            foreach (var token in result.Tokens)
+            {
+                var path = token.Value;
+                if (path.StartsWith("-") &&
+                    !path.EndsWith(NuGet.Constants.BonsaiExtension, StringComparison.OrdinalIgnoreCase) &&
+                    !Directory.Exists(path))
+                {
+                    result.AddError($"Unrecognized command or argument '{path}'.");
+                }
+            }
+        }
+
         static float ParseScale(ArgumentResult result)
         {
             var token = result.Tokens[0].Value;
-            if (float.TryParse(token, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var scale))
+            if (float.TryParse(token, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var scale) &&
+                scale > 0 && !float.IsInfinity(scale))
                 return scale;
 
-            result.AddError($"The scale factor '{token}' is not a number.");
+            result.AddError($"The scale factor '{token}' is not a positive number.");
             return default;
         }
 

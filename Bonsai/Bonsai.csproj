@@ -3,6 +3,7 @@
     <Description>The compiler, package manager, and IDE for the Bonsai visual reactive programming language.</Description>
     <PackageTags>$(PackageTags) Reactive</PackageTags>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <TargetFrameworks>net48;net8.0-windows</TargetFrameworks>
     <UseWindowsForms>true</UseWindowsForms>
     <OutputType>Exe</OutputType>
