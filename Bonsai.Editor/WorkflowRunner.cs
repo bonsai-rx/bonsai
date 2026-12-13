@@ -19,16 +19,17 @@ namespace Bonsai.Editor
 {
     internal class WorkflowRunner
     {
-        static async Task RunLayoutAsync(
+        static void RunLayout(
             WorkflowBuilder workflowBuilder,
             WorkflowRuntimeExceptionCache exceptionCache,
             Dictionary<string, string> propertyAssignments,
             IObservable<TypeVisualizerDescriptor> visualizerProvider,
-            VisualizerLayout layout,
+            string layoutPath,
             string fileName,
             bool debugger,
             CancellationToken cancellationToken)
         {
+            var layout = layoutPath is not null ? VisualizerLayout.Load(layoutPath) : new VisualizerLayout();
             var typeVisualizers = new TypeVisualizerMap();
             var loadVisualizers = (from typeVisualizer in visualizerProvider
                                    let targetType = Type.GetType(typeVisualizer.TargetTypeName)
@@ -37,6 +38,38 @@ namespace Bonsai.Editor
                                    select (targetType, visualizerType))
                                    .Do(entry => typeVisualizers.Add(entry.targetType, entry.visualizerType))
                                    .ToEnumerable().ToList();
+
+            var previousContext = SynchronizationContext.Current;
+            using var synchronizationContext = new WindowsFormsSynchronizationContext();
+            SynchronizationContext.SetSynchronizationContext(synchronizationContext);
+            try
+            {
+                var run = RunLayoutAsync(
+                    workflowBuilder,
+                    exceptionCache,
+                    propertyAssignments,
+                    typeVisualizers,
+                    layout,
+                    fileName,
+                    debugger,
+                    cancellationToken);
+                using var applicationContext = new TaskApplicationContext(run);
+                Application.Run(applicationContext);
+                run.GetAwaiter().GetResult();
+            }
+            finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
+        }
+
+        static async Task RunLayoutAsync(
+            WorkflowBuilder workflowBuilder,
+            WorkflowRuntimeExceptionCache exceptionCache,
+            Dictionary<string, string> propertyAssignments,
+            TypeVisualizerMap typeVisualizers,
+            VisualizerLayout layout,
+            string fileName,
+            bool debugger,
+            CancellationToken cancellationToken)
+        {
             BuildAssignProperties(workflowBuilder, propertyAssignments);
 
             var visualizerSettings = CreateVisualizerSettings(workflowBuilder, layout, typeVisualizers);
@@ -178,30 +211,22 @@ namespace Bonsai.Editor
             {
                 if (runLayout)
                 {
-                    var layout = hasLayout ? VisualizerLayout.Load(layoutPath) : new VisualizerLayout();
-                    var previousContext = SynchronizationContext.Current;
-                    using var synchronizationContext = new WindowsFormsSynchronizationContext();
-                    SynchronizationContext.SetSynchronizationContext(synchronizationContext);
-                    try
-                    {
-                        var run = RunLayoutAsync(
-                            workflowBuilder,
-                            exceptionCache,
-                            propertyAssignments,
-                            visualizerProvider,
-                            layout,
-                            fileName,
-                            debugger,
-                            cancellationToken);
-                        using var applicationContext = new TaskApplicationContext(run);
-                        Application.Run(applicationContext);
-                        run.GetAwaiter().GetResult();
-                    }
-                    finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
+                    RunLayout(
+                        workflowBuilder,
+                        exceptionCache,
+                        propertyAssignments,
+                        visualizerProvider,
+                        hasLayout ? layoutPath : null,
+                        fileName,
+                        debugger,
+                        cancellationToken);
                 }
-                else RunHeadlessAsync(workflowBuilder, exceptionCache, propertyAssignments, cancellationToken)
-                    .GetAwaiter()
-                    .GetResult();
+                else
+                {
+                    RunHeadlessAsync(workflowBuilder, exceptionCache, propertyAssignments, cancellationToken)
+                        .GetAwaiter()
+                        .GetResult();
+                }
             }
             catch (WorkflowException ex)
             {
