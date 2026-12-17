@@ -734,14 +734,11 @@ namespace Bonsai.Expressions
             return 0;
         }
 
-        static bool IsObservable(Type type)
+        static Type UnwrapObservableType(Type type)
         {
-            return type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IObservable<>);
-        }
-
-        static Type GetObservableElementType(Type type)
-        {
-            return IsObservable(type) ? type.GetGenericArguments()[0] : type;
+            return type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IObservable<>)
+                ? type.GetGenericArguments()[0]
+                : type;
         }
 
         static Type[] ExpandCallParameterTypes(ParameterInfo[] parameters, Type[] arguments, bool expansion)
@@ -750,14 +747,14 @@ namespace Bonsai.Expressions
             var expandedParameters = new Type[arguments.Length];
             for (int i = 0; i < parameterCount; i++)
             {
-                expandedParameters[i] = GetObservableElementType(parameters[i].ParameterType);
+                expandedParameters[i] = UnwrapObservableType(parameters[i].ParameterType);
             }
 
             if (expansion)
             {
                 for (int i = parameters.Length - 1; i < expandedParameters.Length; i++)
                 {
-                    expandedParameters[i] = GetObservableElementType(parameters[parameters.Length - 1].ParameterType.GetElementType());
+                    expandedParameters[i] = UnwrapObservableType(parameters[parameters.Length - 1].ParameterType.GetElementType());
                 }
             }
 
@@ -841,7 +838,7 @@ namespace Bonsai.Expressions
             if (candidates.Length == 0) return CallCandidate.None;
             if (candidates.Length == 1) return candidates[0];
 
-            argumentTypes = Array.ConvertAll(argumentTypes, argumentType => GetObservableElementType(argumentType));
+            argumentTypes = Array.ConvertAll(argumentTypes, argumentType => UnwrapObservableType(argumentType));
             var genericParameters = Array.ConvertAll(
                 candidates,
                 candidate => ExpandCallParameterTypes(

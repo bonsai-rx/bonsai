@@ -63,6 +63,13 @@ namespace Bonsai.Design
             return UITypeEditorEditStyle.Modal;
         }
 
+        internal virtual IMemberSelectorEditorDialog CreateEditorDialog(Type expressionType)
+        {
+            return isMultiMemberSelector
+                ? new MultiMemberSelectorEditorDialog(expressionType)
+                : new MemberSelectorEditorDialog(expressionType);
+        }
+
         static PropertyMapping GetPropertyMapping(ITypeDescriptorContext context)
         {
             var mapping = context.Instance as PropertyMapping;
@@ -139,10 +146,7 @@ namespace Bonsai.Design
                     var expression = workflowBuilder.Workflow.Build(source);
                     var expressionType = getType(expression);
                     if (expressionType == null) return base.EditValue(context, provider, value);
-                    using (var editorDialog = isMultiMemberSelector ?
-                           (IMemberSelectorEditorDialog)
-                           new MultiMemberSelectorEditorDialog(expressionType) :
-                           new MemberSelectorEditorDialog(expressionType))
+                    using (var editorDialog = CreateEditorDialog(expressionType))
                     {
                         editorDialog.Selector = selector;
                         if (editorService.ShowDialog((Form)editorDialog) == DialogResult.OK)

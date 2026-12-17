@@ -16,9 +16,21 @@ namespace Bonsai.Design
         /// </summary>
         /// <param name="type">The type from which to select an inner property.</param>
         public MemberSelectorEditorDialog(Type type)
+            : this(treeView => new MemberSelectorEditorController(treeView, type))
+        {
+        }
+
+        internal MemberSelectorEditorDialog(Func<TreeView, MemberSelectorEditorController> createController)
         {
             InitializeComponent();
-            controller = new MemberSelectorEditorController(treeView, type);
+            controller = createController(treeView);
+            treeView.AfterSelect += (sender, e) => UpdateAcceptButton();
+            UpdateAcceptButton();
+        }
+
+        void UpdateAcceptButton()
+        {
+            okButton.Enabled = controller.IsSelectable(treeView.SelectedNode);
         }
 
         /// <summary>
@@ -41,7 +53,7 @@ namespace Bonsai.Design
                 {
                     if (treeView.Nodes.Count == 1) treeView.ExpandAll();
                     else treeView.CollapseAll();
-                    treeView.SelectedNode = null;
+                    treeView.SelectedNode = controller.GetEmptySelection();
                 }
             }
         }

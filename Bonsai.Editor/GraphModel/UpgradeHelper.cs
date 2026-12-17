@@ -11,7 +11,7 @@ namespace Bonsai.Editor.GraphModel
 {
     static class UpgradeHelper
     {
-        static readonly SemanticVersion DeprecationTarget = SemanticVersion.Parse("2.9.0");
+        static readonly SemanticVersion DeprecationTarget = SemanticVersion.Parse("2.10.0");
         static readonly SemanticVersion RetargetScriptingPackageVersion = SemanticVersion.Parse("2.7.0");
         static readonly SemanticVersion RemoveMemberSelectorPrefixVersion = SemanticVersion.Parse("2.4.0-preview");
         static readonly SemanticVersion EnumerableUnfoldingVersion = SemanticVersion.Parse("2.3.0");
@@ -266,6 +266,17 @@ namespace Bonsai.Editor.GraphModel
                         }
                     }
                 }
+
+#pragma warning disable CS0612 // Type or member is obsolete
+                if (workflowElement is MemberSelectorBuilder memberSelector)
+                {
+                    return new SelectMember
+                    {
+                        Selector = memberSelector.Selector,
+                        TypeMapping = memberSelector.TypeMapping
+                    };
+                }
+#pragma warning restore CS0612 // Type or member is obsolete
 
                 if (workflowElement is WorkflowExpressionBuilder workflowBuilder &&
                     Attribute.IsDefined(elementType, typeof(ProxyTypeAttribute)))

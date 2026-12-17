@@ -209,7 +209,7 @@ namespace Bonsai.Core.Tests
             var workflow = new TestWorkflow()
                 .AppendValue(0)
                 .Append(new DisableBuilder(new UnitBuilder()))
-                .Append(new MemberSelectorBuilder())
+                .Append(new SelectMember())
                 .Workflow;
 
             var expression = workflow.Build();

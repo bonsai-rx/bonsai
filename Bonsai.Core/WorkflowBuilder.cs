@@ -303,7 +303,8 @@ namespace Bonsai
                 {
                     typeof(SourceBuilder),
                     typeof(CreateAsyncBuilder),
-                    typeof(WindowWorkflowBuilder)
+                    typeof(WindowWorkflowBuilder),
+                    typeof(MemberSelectorBuilder)
                 });
 #pragma warning restore CS0612 // Type or member is obsolete
         }

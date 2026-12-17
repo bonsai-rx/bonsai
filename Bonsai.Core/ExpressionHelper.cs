@@ -257,6 +257,129 @@ namespace Bonsai
             return instance;
         }
 
+        /// <summary>
+        /// Returns the members of the specified type that can be selected as values.
+        /// </summary>
+        /// <remarks>
+        /// Each returned member can be specified by name as the selector of <see cref="SelectMember"/>.
+        /// Obsolete members and members that are not browsable are excluded.
+        /// </remarks>
+        /// <param name="type">The type from which to return the members.</param>
+        /// <returns>
+        /// The <see cref="FieldInfo"/> or <see cref="PropertyInfo"/> of each member that can be selected.
+        /// </returns>
+        public static IEnumerable<MemberInfo> GetSelectableMembers(Type type)
+        {
+            if (type == null)
+            {
+                throw new ArgumentNullException(nameof(type));
+            }
+
+            var fieldNames = type.GetFields(BindingFlags.Instance | BindingFlags.Public)
+                .Where(IsBrowsableMember)
+                .OrderBy(field => field.MetadataToken)
+                .Select(field => field.Name);
+            var propertyNames = GetReadableProperties(type)
+                .Where(IsBrowsableMember)
+                .OrderBy(property => property.MetadataToken)
+                .Select(property => property.Name);
+            return fieldNames.Concat(propertyNames)
+                .Select(name => FindPropertyOrField(type, name))
+                .Distinct();
+        }
+
+        /// <summary>
+        /// Returns the observable members of the specified type, together with the type of the
+        /// values in each sequence.
+        /// </summary>
+        /// <remarks>
+        /// Each returned member can be specified by name as the selector of
+        /// <see cref="ObservableMember"/> or <see cref="SubscribeMember"/>. Obsolete members and
+        /// members that are not browsable are excluded.
+        /// </remarks>
+        /// <param name="type">The type from which to return the members.</param>
+        /// <returns>
+        /// An <see cref="ObservableMemberInfo"/> for each observable member of the type.
+        /// </returns>
+        public static IEnumerable<ObservableMemberInfo> GetObservableMembers(Type type)
+        {
+            if (type == null)
+            {
+                throw new ArgumentNullException(nameof(type));
+            }
+
+            return GetObservableMembersIterator(type);
+        }
+
+        static IEnumerable<ObservableMemberInfo> GetObservableMembersIterator(Type type)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var member in GetSelectableMembers(type))
+            {
+                names.Add(member.Name);
+                var memberType = member is PropertyInfo property ? property.PropertyType : ((FieldInfo)member).FieldType;
+                var elementType = GetObservableElementType(memberType);
+                if (elementType != null)
+                    yield return new ObservableMemberInfo(member.Name, elementType);
+            }
+
+            foreach (var eventInfo in type.GetEvents(BindingFlags.Instance | BindingFlags.Public)
+                                          .Where(IsBrowsableMember)
+                                          .OrderBy(eventInfo => eventInfo.MetadataToken))
+            {
+                if (!names.Add(eventInfo.Name))
+                    continue;
+
+                var payloadType = GetEventPayloadType(eventInfo.EventHandlerType);
+                if (payloadType != null)
+                    yield return new ObservableMemberInfo(eventInfo.Name, payloadType);
+            }
+        }
+
+        internal static Type GetObservableElementType(Type type)
+        {
+            var bindings = GetGenericTypeBindings(typeof(IObservable<>), type);
+            return bindings.Length == 1 ? bindings[0] : null;
+        }
+
+        internal static Type GetEventPayloadType(Type handlerType)
+        {
+            var invokeMethod = handlerType.GetMethod(nameof(Action.Invoke));
+            if (invokeMethod is null || invokeMethod.ReturnType != typeof(void))
+                return null;
+
+            var parameterTypes = Array.ConvertAll(invokeMethod.GetParameters(), parameter => parameter.ParameterType);
+            if (Array.Exists(parameterTypes, type => type.IsByRef || type.IsPointer))
+                return null;
+
+            return parameterTypes.Length switch
+            {
+                0 => typeof(Unit),
+                1 => parameterTypes[0],
+                _ => CreateTuple(Array.ConvertAll(parameterTypes, type => (Expression)Expression.Parameter(type))).Type
+            };
+        }
+
+        static IEnumerable<Type> GetInterfaceChain(Type interfaceType)
+        {
+            return Enumerable.Repeat(interfaceType, 1).Concat(interfaceType.GetInterfaces());
+        }
+
+        static IEnumerable<PropertyInfo> GetReadableProperties(Type type)
+        {
+            var declaringTypes = type.IsInterface ? GetInterfaceChain(type) : Enumerable.Repeat(type, 1);
+            return declaringTypes
+                .SelectMany(declaringType => declaringType.GetProperties(BindingFlags.Instance | BindingFlags.Public))
+                .Where(property => property.GetIndexParameters().Length == 0 && property.GetGetMethod() != null);
+        }
+
+        static bool IsBrowsableMember(MemberInfo member)
+        {
+            return !member.IsDefined(typeof(ObsoleteAttribute)) &&
+                   !member.GetCustomAttributes<System.ComponentModel.BrowsableAttribute>()
+                          .Contains(System.ComponentModel.BrowsableAttribute.No);
+        }
+
         internal static MemberExpression Property(Expression expression, string propertyName)
         {
             var type = expression.Type;
@@ -276,49 +399,52 @@ namespace Bonsai
 
         internal static MemberExpression PropertyOrField(Expression expression, string propertyOrFieldName)
         {
+            var member = FindPropertyOrField(expression.Type, propertyOrFieldName);
+            if (member is not null)
+            {
+                return Expression.MakeMemberAccess(expression, member);
+            }
+
             if (expression.Type.IsInterface)
             {
-                foreach (var type in Enumerable.Repeat(expression.Type, 1)
-                                               .Concat(expression.Type.GetInterfaces()))
-                {
-                    var property = type.GetProperty(propertyOrFieldName);
-                    if (property != null)
-                    {
-                        return Expression.Property(expression, property);
-                    }
-                }
-
                 throw new ArgumentException(
                     string.Format("'{0}' is not a member of type '{1}'", propertyOrFieldName, expression.Type),
                     nameof(propertyOrFieldName));
             }
-            else
+
+            throw new ArgumentException($"Instance property '{propertyOrFieldName}' is not defined for type '{expression.Type}'");
+        }
+
+        internal static MemberInfo FindPropertyOrField(Type type, string propertyOrFieldName)
+        {
+            if (type.IsInterface)
             {
-                var type = expression.Type;
-                while (type is not null)
+                foreach (var interfaceType in GetInterfaceChain(type))
                 {
-                    var bindingFlags = BindingFlags.Instance | BindingFlags.IgnoreCase | BindingFlags.DeclaredOnly;
-                    var property = type.GetProperty(propertyOrFieldName, bindingFlags | BindingFlags.Public);
-                    if (property is not null)
-                        return Expression.Property(expression, property);
-
-                    var field = type.GetField(propertyOrFieldName, bindingFlags | BindingFlags.Public);
-                    if (field is not null)
-                        return Expression.Field(expression, field);
-
-                    property = type.GetProperty(propertyOrFieldName, bindingFlags | BindingFlags.NonPublic);
-                    if (property is not null)
-                        return Expression.Property(expression, property);
-
-                    field = type.GetField(propertyOrFieldName, bindingFlags | BindingFlags.NonPublic);
-                    if (field is not null)
-                        return Expression.Field(expression, field);
-
-                    type = type.BaseType;
+                    var property = interfaceType.GetProperty(propertyOrFieldName);
+                    if (property != null)
+                    {
+                        return property;
+                    }
                 }
 
-                throw new ArgumentException($"Instance property '{propertyOrFieldName}' is not defined for type '{expression.Type}'");
+                return null;
             }
+
+            while (type is not null)
+            {
+                var bindingFlags = BindingFlags.Instance | BindingFlags.IgnoreCase | BindingFlags.DeclaredOnly;
+                var member = (MemberInfo)type.GetProperty(propertyOrFieldName, bindingFlags | BindingFlags.Public) ??
+                             type.GetField(propertyOrFieldName, bindingFlags | BindingFlags.Public) ??
+                             (MemberInfo)type.GetProperty(propertyOrFieldName, bindingFlags | BindingFlags.NonPublic) ??
+                             type.GetField(propertyOrFieldName, bindingFlags | BindingFlags.NonPublic);
+                if (member is not null)
+                    return member;
+
+                type = type.BaseType;
+            }
+
+            return null;
         }
 
         internal static Type[] GetIndexerTypes(Expression expression, int length)

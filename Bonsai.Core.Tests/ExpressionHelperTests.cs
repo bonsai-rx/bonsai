@@ -1,6 +1,8 @@
 ﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
+using System.Linq;
 using System.Linq.Expressions;
+using Bonsai.Expressions;
 
 namespace Bonsai.Core.Tests
 {
@@ -79,6 +81,139 @@ namespace Bonsai.Core.Tests
         {
             var derivedValue = Expression.Constant(new DerivedNewProperty());
             ExpressionHelper.MemberAccess(derivedValue, nameof(DerivedNewProperty.InternalField));
+        }
+
+        public class SelectableMembers
+        {
+            public int Field;
+
+            public int Value { get; set; }
+
+            public int WriteOnly { set { } }
+
+            public int this[int index] => index;
+
+            [System.ComponentModel.Browsable(false)]
+            public int Hidden { get; set; }
+
+            [Obsolete]
+            public int Old { get; set; }
+        }
+
+        [TestMethod]
+        public void GetSelectableMembers_MixedMembers_ListsFieldsAndReadableProperties()
+        {
+            var members = ExpressionHelper.GetSelectableMembers(typeof(SelectableMembers));
+            CollectionAssert.AreEqual(
+                new[] { nameof(SelectableMembers.Field), nameof(SelectableMembers.Value) },
+                members.Select(member => member.Name).ToArray());
+        }
+
+        public class CaseVariantMembers
+        {
+            public int value;
+
+            public int Value { get; set; }
+        }
+
+        public class CaseVariantObservables
+        {
+            public IObservable<int> changed => System.Reactive.Linq.Observable.Return(0);
+
+            public event Action<int> Changed;
+
+            public void RaiseChanged(int value) => Changed?.Invoke(value);
+        }
+
+        [TestMethod]
+        public void GetSelectableMembers_CaseVariantNames_ListsResolvedMemberOnce()
+        {
+            var members = ExpressionHelper.GetSelectableMembers(typeof(CaseVariantMembers)).ToArray();
+            Assert.AreEqual(1, members.Length);
+            Assert.AreEqual(typeof(CaseVariantMembers).GetProperty(nameof(CaseVariantMembers.Value)), members[0]);
+        }
+
+        [TestMethod]
+        public void GetObservableMembers_CaseVariantEventName_ExcludesEvent()
+        {
+            var members = ExpressionHelper.GetObservableMembers(typeof(CaseVariantObservables)).ToArray();
+            Assert.AreEqual(1, members.Length);
+            Assert.AreEqual(nameof(CaseVariantObservables.changed), members[0].Name);
+        }
+
+        [TestMethod]
+        public void GetSelectableMembers_HiddenDerivedProperty_ListsDerivedPropertyOnce()
+        {
+            var members = ExpressionHelper
+                .GetSelectableMembers(typeof(DerivedValueProperty))
+                .Where(member => member.Name == nameof(DerivedValueProperty.Value))
+                .ToArray();
+            Assert.AreEqual(1, members.Length);
+            Assert.AreEqual(typeof(DerivedValueProperty), members[0].DeclaringType);
+        }
+
+        public interface IValueSource
+        {
+            IObservable<int> Values { get; }
+        }
+
+        public interface IDerivedValueSource : IValueSource
+        {
+        }
+
+        static Type BuildObservableMemberElementType(Type sourceType, string selector)
+        {
+            var source = Expression.Parameter(typeof(IObservable<>).MakeGenericType(sourceType));
+            var builder = new ObservableMember { Selector = selector };
+            var result = builder.Build(new[] { source });
+            return result.Type.GetGenericArguments()[0].GetGenericArguments()[0];
+        }
+
+        [TestMethod]
+        public void GetObservableMembers_MemberEmitter_ListsObservableMembers()
+        {
+            var members = ExpressionHelper.GetObservableMembers(typeof(MemberEmitter)).ToArray();
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    nameof(MemberEmitter.Values),
+                    nameof(MemberEmitter.Changed),
+                    nameof(MemberEmitter.Logged),
+                    nameof(MemberEmitter.Paired),
+                    nameof(MemberEmitter.Counted)
+                },
+                members.Select(member => member.Name).ToArray());
+            Assert.AreEqual(typeof(int), members[0].ElementType);
+            Assert.AreEqual(typeof(Tuple<object, int>), members[1].ElementType);
+        }
+
+        [TestMethod]
+        public void GetObservableMembers_EachMember_MatchesObservableMemberElementType()
+        {
+            foreach (var member in ExpressionHelper.GetObservableMembers(typeof(MemberEmitter)))
+            {
+                var elementType = BuildObservableMemberElementType(typeof(MemberEmitter), member.Name);
+                Assert.AreEqual(member.ElementType, elementType, member.Name);
+            }
+        }
+
+        [TestMethod]
+        public void GetObservableMembers_NonBrowsableMember_ExcludedButStillBuilds()
+        {
+            var members = ExpressionHelper.GetObservableMembers(typeof(MemberEmitter));
+            Assert.IsFalse(members.Any(member => member.Name == nameof(MemberEmitter.HiddenValues)));
+            var elementType = BuildObservableMemberElementType(typeof(MemberEmitter), nameof(MemberEmitter.HiddenValues));
+            Assert.AreEqual(typeof(int), elementType);
+        }
+
+        [TestMethod]
+        public void GetObservableMembers_InheritedInterfaceProperty_ListedAndBuilds()
+        {
+            var members = ExpressionHelper.GetObservableMembers(typeof(IDerivedValueSource)).ToArray();
+            Assert.AreEqual(1, members.Length);
+            Assert.AreEqual(nameof(IValueSource.Values), members[0].Name);
+            var elementType = BuildObservableMemberElementType(typeof(IDerivedValueSource), members[0].Name);
+            Assert.AreEqual(typeof(int), elementType);
         }
     }
 }

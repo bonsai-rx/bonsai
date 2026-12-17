@@ -7,20 +7,47 @@ using System.Windows.Forms;
 
 namespace Bonsai.Design
 {
-    sealed class MemberSelectorEditorController : IDisposable
+    class MemberSelectorEditorController : IDisposable
     {
-        readonly TreeNode root;
+        TreeNode root;
         readonly TreeView treeView;
         CSharpCodeProvider provider;
         const string IndexBegin = "[";
         const string RootLabel = "Source";
 
         public MemberSelectorEditorController(TreeView model, Type type)
+            : this(model)
+        {
+            InitializeRoot(type);
+        }
+
+        protected MemberSelectorEditorController(TreeView model)
         {
             treeView = model;
             provider = new CSharpCodeProvider();
-            root = EnsureNode(model.Nodes, RootLabel, type);
             treeView.BeforeExpand += treeView_BeforeExpand;
+        }
+
+        internal TreeNode Root => root;
+
+        protected void InitializeRoot(Type type)
+        {
+            root = CreateRoot(treeView.Nodes, RootLabel, type);
+        }
+
+        protected virtual TreeNode CreateRoot(TreeNodeCollection nodes, string name, Type type)
+        {
+            return EnsureNode(nodes, name, type);
+        }
+
+        internal virtual bool IsSelectable(TreeNode node)
+        {
+            return true;
+        }
+
+        internal virtual TreeNode GetEmptySelection()
+        {
+            return null;
         }
 
         internal void InitializeSelection(IEnumerable<string> memberChain)
@@ -52,9 +79,9 @@ namespace Bonsai.Design
             }
         }
 
-        TreeNode CreateNode(TreeNodeCollection nodes, string name, Type type)
+        protected TreeNode CreateNode(TreeNodeCollection nodes, string name, Type type, Type labelType = null)
         {
-            var typeRef = new CodeTypeReference(type);
+            var typeRef = new CodeTypeReference(labelType ?? type);
             var node = nodes.Add(name, name + string.Format(" ({0})", provider.GetTypeOutput(typeRef)));
             node.Tag = type;
             return node;
@@ -70,10 +97,15 @@ namespace Bonsai.Design
 
             if (node.Nodes.Count == 0 && recurse)
             {
-                type.VisitMember((member, memberType) => EnsureNode(node.Nodes, member.Name, memberType, recurse: false));
+                EnsureMemberNodes(node.Nodes, type, recurse: false);
             }
 
             return node;
+        }
+
+        protected virtual void EnsureMemberNodes(TreeNodeCollection nodes, Type type, bool recurse)
+        {
+            type.VisitMember((member, memberType) => EnsureNode(nodes, member.Name, memberType, recurse));
         }
 
         internal void InitializeMemberTree(TreeNodeCollection nodes, Type componentType)
@@ -83,7 +115,7 @@ namespace Bonsai.Design
                 throw new ArgumentNullException(nameof(componentType));
             }
 
-            componentType.VisitMember((member, memberType) => EnsureNode(nodes, member.Name, memberType));
+            EnsureMemberNodes(nodes, componentType, recurse: true);
         }
 
         private void treeView_BeforeExpand(object sender, TreeViewCancelEventArgs e)
