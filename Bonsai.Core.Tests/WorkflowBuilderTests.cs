@@ -215,6 +215,43 @@ namespace Bonsai.Core.Tests
             Assert.IsNotNull(builder);
             Assert.AreEqual(value, builder.Property);
         }
+
+        [TestMethod]
+        public void Deserialize_MemberSelector_LegacyTypeLoaded()
+        {
+            var xml = @"<?xml version=""1.0"" encoding=""utf-8""?>
+<WorkflowBuilder Version=""2.9.0""
+                 xmlns:xsi=""http://www.w3.org/2001/XMLSchema-instance""
+                 xmlns=""https://bonsai-rx.org/2018/workflow"">
+  <Workflow>
+    <Nodes>
+      <Expression xsi:type=""MemberSelector"">
+        <Selector>Item1</Selector>
+      </Expression>
+    </Nodes>
+    <Edges />
+  </Workflow>
+</WorkflowBuilder>";
+            var workflow = DeserializeWorkflow(xml);
+#pragma warning disable CS0612 // Type or member is obsolete
+            var builder = workflow.Workflow.Single().Value as MemberSelectorBuilder;
+#pragma warning restore CS0612 // Type or member is obsolete
+            Assert.IsNotNull(builder);
+            Assert.AreEqual("Item1", builder.Selector);
+        }
+
+        [TestMethod]
+        public void Serialize_SelectMember_RoundTripSuccessful()
+        {
+            var workflow = new WorkflowBuilder();
+            workflow.Workflow.Add(new SelectMember { Selector = "Item1" });
+            var xml = SerializeWorkflow(workflow);
+            StringAssert.Contains(xml, @"xsi:type=""SelectMember""");
+            var roundTrip = DeserializeWorkflow(xml);
+            var builder = roundTrip.Workflow.Single().Value;
+            Assert.AreEqual(typeof(SelectMember), builder.GetType());
+            Assert.AreEqual("Item1", ((SelectMember)builder).Selector);
+        }
     }
 
     [XmlInclude(typeof(TypeMapping<int>))]

@@ -6,7 +6,7 @@ namespace Bonsai.Expressions
 {
     /// <summary>
     /// Represents the target type to be used by a mapping operator. Instances of this type are
-    /// manipulated internally by <see cref="InputMappingBuilder"/>, <see cref="MemberSelectorBuilder"/>,
+    /// manipulated internally by <see cref="InputMappingBuilder"/>, <see cref="SelectMember"/>,
     /// and instances of <see cref="VisualizerMappingExpressionBuilder"/> to specify output and visualizer types.
     /// </summary>
     [XmlType(Namespace = Constants.XmlNamespace)]
@@ -18,7 +18,7 @@ namespace Bonsai.Expressions
 
     /// <summary>
     /// Represents the target type to be used by a mapping operator. Instances of this type are
-    /// manipulated internally by <see cref="InputMappingBuilder"/>, <see cref="MemberSelectorBuilder"/>,
+    /// manipulated internally by <see cref="InputMappingBuilder"/>, <see cref="SelectMember"/>,
     /// and instances of <see cref="VisualizerMappingExpressionBuilder"/> to specify output and visualizer types.
     /// </summary>
     /// <typeparam name="T">The target type to be used by the mapping operator.</typeparam>
