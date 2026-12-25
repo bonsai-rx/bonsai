@@ -1,0 +1,259 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using System.Xml.Linq;
+using System.Xml.Serialization;
+
+namespace Bonsai
+{
+    class WorkflowTypeMap
+    {
+        const string CoreAssemblyName = "Bonsai.Core";
+        const string CoreNamespace = "Bonsai";
+        const string ExpressionsNamespace = WorkflowMetadataReader.ExpressionsNamespace;
+        const string ClrNamespaceScheme = "clr-namespace";
+        const string AssemblyNameArgument = ";assembly=";
+        static readonly string XmlTypeAttributeName = typeof(XmlTypeAttribute).FullName;
+        static readonly string ObsoleteAttributeName = typeof(ObsoleteAttribute).FullName;
+        static readonly string ProxyTypeAttributeName = typeof(ProxyTypeAttribute).FullName;
+
+        readonly string coreAssemblyName;
+        readonly Dictionary<string, Type> forwardedTypes = new();
+        readonly Dictionary<Type, Type> proxyTypes = new();
+        readonly Dictionary<string, Type> defaultTypes = new();
+
+        public WorkflowTypeMap(Func<AssemblyName, Assembly> assemblyResolver)
+        {
+            AssemblyResolver = assemblyResolver ?? throw new ArgumentNullException(nameof(assemblyResolver));
+            var coreAssembly = ResolveAssembly(new AssemblyName(CoreAssemblyName));
+            coreAssemblyName = coreAssembly.GetName().Name;
+
+            var legacyTypes = new Dictionary<string, Type>();
+            foreach (var type in coreAssembly.GetTypes())
+            {
+                var attributes = type.GetCustomAttributesData();
+                var xmlType = FindAttribute(attributes, XmlTypeAttributeName);
+                var obsolete = FindAttribute(attributes, ObsoleteAttributeName) != null;
+                var proxyType = FindAttribute(attributes, ProxyTypeAttributeName);
+                if (xmlType == null)
+                    continue;
+
+                var xmlTypeName = GetXmlTypeName(xmlType);
+                if (type.IsGenericType)
+                {
+                    if (!type.IsAbstract && (!obsolete || proxyType != null) && !string.IsNullOrEmpty(xmlTypeName))
+                    {
+                        var arity = type.GetGenericArguments().Length.ToString(CultureInfo.InvariantCulture);
+                        forwardedTypes.Add($"{type.Namespace}.{xmlTypeName}`{arity},{coreAssemblyName}", type);
+                    }
+                }
+                else if (type.Namespace == ExpressionsNamespace || type.Namespace == CoreNamespace)
+                {
+                    var name = string.IsNullOrEmpty(xmlTypeName) ? type.Name : xmlTypeName;
+                    if (!obsolete)
+                        defaultTypes[name] = type;
+                    else if (type.Namespace == ExpressionsNamespace && !type.IsAbstract)
+                        legacyTypes[name] = type;
+                }
+
+                if (proxyType != null &&
+                    proxyType.ConstructorArguments.Count > 0 &&
+                    proxyType.ConstructorArguments[0].Value is Type destination)
+                {
+                    proxyTypes.Add(type, destination);
+                }
+            }
+
+            foreach (var legacyType in legacyTypes)
+            {
+                if (!defaultTypes.ContainsKey(legacyType.Key))
+                    defaultTypes.Add(legacyType.Key, legacyType.Value);
+            }
+        }
+
+        Func<AssemblyName, Assembly> AssemblyResolver { get; }
+
+        public Assembly ResolveAssembly(AssemblyName assemblyName)
+        {
+            return AssemblyResolver(assemblyName) ?? throw new FileNotFoundException(
+                $"Could not find assembly '{assemblyName.FullName}'.",
+                assemblyName.FullName);
+        }
+
+        public Type GetElementType(XElement element)
+        {
+            var value = (string)element.Attribute(WorkflowMetadataReader.XsiTypeAttributeName);
+            if (value == null)
+                return null;
+
+            var typeArguments = (string)element.Attribute(WorkflowMetadataReader.TypeArgumentsAttributeName);
+            var name = SplitPrefix(value, out string prefix);
+            var xmlNamespace = GetNamespace(element, prefix);
+            if (xmlNamespace == Constants.XmlNamespace && string.IsNullOrEmpty(typeArguments))
+            {
+                if (defaultTypes.TryGetValue(name, out Type defaultType))
+                    return defaultType;
+
+                throw new InvalidOperationException(
+                    $"The specified type was not recognized: name='{name}', namespace='{xmlNamespace}'.");
+            }
+
+            var genericArguments = string.IsNullOrEmpty(typeArguments)
+                ? Type.EmptyTypes
+                : ParseTypeArguments(element, typeArguments);
+            var type = LookupType(xmlNamespace, name, genericArguments);
+            return proxyTypes.TryGetValue(type, out Type proxyType) ? proxyType : type;
+        }
+
+        Type[] ParseTypeArguments(XElement element, string value)
+        {
+            var i = 0;
+            var builder = new StringBuilder(value.Length);
+            var typeArguments = new List<Type>();
+            var stack = new Stack<GenericTypeToken>();
+            bool hasNext;
+            do
+            {
+                hasNext = i < value.Length;
+                var c = hasNext ? value[i++] : ',';
+                switch (c)
+                {
+                    case '(':
+                        stack.Push(new GenericTypeToken(builder.ToString(), typeArguments));
+                        typeArguments = new List<Type>();
+                        builder.Clear();
+                        break;
+                    case ',':
+                    case ')':
+                        if (builder.Length > 0)
+                        {
+                            typeArguments.Add(LookupToken(element, builder.ToString(), Type.EmptyTypes));
+                            builder.Clear();
+                        }
+
+                        if (c == ')')
+                        {
+                            var genericType = stack.Pop();
+                            var type = LookupToken(element, genericType.Token, typeArguments.ToArray());
+                            typeArguments = genericType.TypeArguments;
+                            typeArguments.Add(type);
+                        }
+                        break;
+                    default:
+                        builder.Append(c);
+                        break;
+                }
+            }
+            while (hasNext);
+            return typeArguments.ToArray();
+        }
+
+        Type LookupToken(XElement element, string token, Type[] typeArguments)
+        {
+            var name = SplitPrefix(token, out string prefix);
+            return LookupType(GetNamespace(element, prefix), name, typeArguments);
+        }
+
+        Type LookupType(string xmlNamespace, string name, Type[] typeArguments)
+        {
+            string typeNamespace;
+            string assemblyName;
+            if (xmlNamespace == Constants.XmlNamespace)
+            {
+                typeNamespace = ExpressionsNamespace;
+                assemblyName = coreAssemblyName;
+            }
+            else ParseClrNamespace(xmlNamespace, out typeNamespace, out assemblyName);
+
+            if (typeArguments.Length > 0)
+                name = name + "`" + typeArguments.Length.ToString(CultureInfo.InvariantCulture);
+
+            var typeName = string.IsNullOrEmpty(typeNamespace)
+                ? name + "," + assemblyName
+                : typeNamespace + "." + name + "," + assemblyName;
+            if (!forwardedTypes.TryGetValue(typeName, out Type type))
+                type = Type.GetType(typeName, ResolveAssembly, null, throwOnError: true);
+            return type.IsGenericTypeDefinition ? type.MakeGenericType(typeArguments) : type;
+        }
+
+        static void ParseClrNamespace(string xmlNamespace, out string typeNamespace, out string assemblyName)
+        {
+            var path = SplitPrefix(xmlNamespace, out string scheme);
+            if (scheme != ClrNamespaceScheme)
+            {
+                throw new ArgumentException(
+                    $"The XML namespace '{xmlNamespace}' is not a valid CLR namespace.",
+                    nameof(xmlNamespace));
+            }
+
+            var separator = path.IndexOf(AssemblyNameArgument, StringComparison.Ordinal);
+            if (separator < 0)
+            {
+                typeNamespace = path;
+                assemblyName = string.Empty;
+            }
+            else
+            {
+                typeNamespace = path.Substring(0, separator);
+                assemblyName = path.Substring(separator + AssemblyNameArgument.Length);
+            }
+        }
+
+        static string GetNamespace(XElement element, string prefix)
+        {
+            var xmlNamespace = string.IsNullOrEmpty(prefix)
+                ? element.GetDefaultNamespace()
+                : element.GetNamespaceOfPrefix(prefix);
+            if (xmlNamespace == null)
+                throw new InvalidOperationException($"The namespace prefix '{prefix}' is not defined.");
+            return xmlNamespace.NamespaceName;
+        }
+
+        static string SplitPrefix(string value, out string prefix)
+        {
+            var index = value.IndexOf(':');
+            if (index < 0)
+            {
+                prefix = string.Empty;
+                return value;
+            }
+
+            prefix = value.Substring(0, index);
+            return value.Substring(index + 1);
+        }
+
+        static CustomAttributeData FindAttribute(IList<CustomAttributeData> attributes, string attributeTypeName)
+        {
+            for (int i = 0; i < attributes.Count; i++)
+            {
+                if (attributes[i].AttributeType.FullName == attributeTypeName)
+                    return attributes[i];
+            }
+
+            return null;
+        }
+
+        static string GetXmlTypeName(CustomAttributeData xmlType)
+        {
+            var typeName = xmlType.ConstructorArguments.Count > 0
+                ? xmlType.ConstructorArguments[0].Value as string
+                : null;
+            foreach (var argument in xmlType.NamedArguments)
+            {
+                if (argument.MemberName == nameof(XmlTypeAttribute.TypeName))
+                    typeName = argument.TypedValue.Value as string;
+            }
+
+            return typeName;
+        }
+
+        readonly struct GenericTypeToken(string token, List<Type> typeArguments)
+        {
+            public readonly string Token = token;
+            public readonly List<Type> TypeArguments = typeArguments;
+        }
+    }
+}

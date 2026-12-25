@@ -14,7 +14,7 @@ namespace Bonsai.Expressions
     /// </summary>
     [DefaultProperty(nameof(ExternalizedProperties))]
     [WorkflowElementCategory(ElementCategory.Property)]
-    [XmlType("ExternalizedMapping", Namespace = Constants.XmlNamespace)]
+    [XmlType(WorkflowMetadataReader.ExternalizedMappingTypeName, Namespace = Constants.XmlNamespace)]
     [Description("Specifies a set of properties to be externalized from a workflow element.")]
     [TypeDescriptionProvider(typeof(ExternalizedMappingTypeDescriptionProvider))]
     public class ExternalizedMappingBuilder : ZeroArgumentExpressionBuilder, INamedElement, IArgumentBuilder, IExternalizedMappingBuilder
@@ -23,7 +23,7 @@ namespace Bonsai.Expressions
         /// Gets the collection of properties to be externalized from the workflow element.
         /// </summary>
         [Externalizable(false)]
-        [XmlElement("Property")]
+        [XmlElement(WorkflowMetadataReader.PropertyElementName)]
         [Description("Specifies the set of properties to be externalized.")]
         [Editor("Bonsai.Design.MappingCollectionEditor, Bonsai.Design", DesignTypes.UITypeEditor)]
         public ExternalizedMappingCollection ExternalizedProperties { get; } = new ExternalizedMappingCollection();

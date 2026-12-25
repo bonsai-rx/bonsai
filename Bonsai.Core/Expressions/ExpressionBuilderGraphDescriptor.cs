@@ -34,7 +34,7 @@ namespace Bonsai.Expressions
         /// <summary>
         /// Gets a collection of descriptors corresponding to each edge in the expression builder graph.
         /// </summary>
-        [XmlArrayItem("Edge")]
+        [XmlArrayItem(WorkflowMetadataReader.EdgeElementName)]
         public Collection<ExpressionBuilderArgumentDescriptor> Edges { get; }
     }
 }

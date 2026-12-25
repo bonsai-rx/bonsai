@@ -23,7 +23,6 @@ namespace Bonsai.Expressions
     [TypeDescriptionProvider(typeof(IncludeWorkflowTypeDescriptionProvider))]
     public sealed class IncludeWorkflowBuilder : VariableArgumentExpressionBuilder, IGroupWorkflowBuilder, INamedElement, IRequireBuildContext
     {
-        const char AssemblySeparator = ':';
         internal const string BuildUriPrefix = "::build:";
         const string PlaceholderSerializerPropertyName = "__Property__";
         static readonly XElement[] EmptyProperties = new XElement[0];
@@ -141,7 +140,7 @@ namespace Bonsai.Expressions
             get { return path; }
             set
             {
-                path = GetWorkflowPath(value);
+                path = WorkflowMetadataReader.GetWorkflowPath(value);
                 writeTime = DateTime.MinValue;
                 name = GetDisplayName(path);
             }
@@ -297,66 +296,16 @@ namespace Bonsai.Expressions
             return element;
         }
 
-        static string GetWorkflowPath(string path)
-        {
-            if (SystemPath.GetExtension(path) == string.Empty)
-            {
-                return SystemPath.ChangeExtension(path, Constants.BonsaiExtension);
-            }
-
-            return path;
-        }
-
-        internal static bool IsEmbeddedResourcePath(string path)
-        {
-            var separatorIndex = path.IndexOf(AssemblySeparator);
-            return separatorIndex >= 0 && !SystemPath.IsPathRooted(path);
-        }
-
         static string GetDisplayName(string path)
         {
             var name = SystemPath.GetFileNameWithoutExtension(path);
-            if (IsEmbeddedResourcePath(path))
+            if (WorkflowMetadataReader.IsEmbeddedResourcePath(path))
             {
                 var nameSeparator = name.LastIndexOf(ExpressionHelper.MemberSeparator);
                 name = nameSeparator >= 0 ? name.Substring(nameSeparator + 1) : name;
             }
 
             return name;
-        }
-
-        internal static Stream GetWorkflowStream(string path, bool embeddedResource)
-        {
-            if (embeddedResource)
-            {
-                var nameElements = path.Split(new[] { AssemblySeparator }, 2);
-                if (string.IsNullOrEmpty(nameElements[0]))
-                {
-                    throw new InvalidOperationException(
-                        "The embedded resource path \"" + path +
-                        "\" must be qualified with a valid assembly name.");
-                }
-
-                var assembly = System.Reflection.Assembly.Load(nameElements[0]);
-                var resourceName = string.Join(ExpressionHelper.MemberSeparator, nameElements);
-                var workflowStream = assembly.GetManifestResourceStream(resourceName);
-                if (workflowStream == null)
-                {
-                    throw new InvalidOperationException(
-                        "The specified embedded resource \"" + nameElements[1] +
-                        "\" was not found in assembly \"" + nameElements[0] + "\"");
-                }
-
-                return workflowStream;
-            }
-            else
-            {
-                try { return File.OpenRead(path); }
-                catch (FileNotFoundException ex)
-                {
-                    throw new InvalidOperationException("The specified workflow could not be found.", ex);
-                }
-            }
         }
 
         void EnsureWorkflow(IBuildContext buildContext)
@@ -382,14 +331,14 @@ namespace Bonsai.Expressions
             }
             else
             {
-                var embeddedResource = IsEmbeddedResourcePath(path);
+                var embeddedResource = WorkflowMetadataReader.IsEmbeddedResourcePath(path);
                 var baseUri = buildContext != null ? $"{BuildUriPrefix}{path}" : path;
                 var lastWriteTime = embeddedResource ? DateTime.MaxValue : File.GetLastWriteTime(path);
                 if (workflow == null || lastWriteTime > writeTime)
                 {
                     WorkflowBuilder builder;
                     var properties = workflow != null ? GetXmlProperties(workflow) : InternalXmlProperties;
-                    using (var stream = GetWorkflowStream(path, embeddedResource))
+                    using (var stream = WorkflowMetadataReader.OpenWorkflowStream(path, System.Reflection.Assembly.Load))
                     using (var reader = XmlReader.Create(stream, null, baseUri))
                     {
                         reader.MoveToContent();
