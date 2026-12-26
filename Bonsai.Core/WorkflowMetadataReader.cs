@@ -36,9 +36,7 @@ namespace Bonsai
                 throw new ArgumentNullException(nameof(assemblyResolver));
 
             var document = LoadDocument(reader);
-            var metadata = new WorkflowMetadata();
-            Initialize(metadata, document, assemblyResolver);
-            return metadata;
+            return new WorkflowMetadata(document, assemblyResolver);
         }
 
         internal static XElement LoadDocument(XmlReader reader)
@@ -47,7 +45,7 @@ namespace Bonsai
             XElement document;
             using (var documentReader = reader.ReadSubtree())
             {
-                document = XElement.Load(documentReader, LoadOptions.SetBaseUri);
+                document = XElement.Load(documentReader, LoadOptions.PreserveWhitespace | LoadOptions.SetBaseUri);
             }
 
             if (document.Name.LocalName != WorkflowBuilderElementName)
@@ -60,14 +58,15 @@ namespace Bonsai
             return document;
         }
 
-        internal static void Initialize(WorkflowMetadata metadata, XElement document, Func<AssemblyName, Assembly> assemblyResolver)
+        internal static Range<int> GetArgumentRange(XElement workflow)
         {
-            var workflow = GetWorkflowElement(document);
-            metadata.Description ??= document.Elements()
+            return Range.Create(0, workflow != null ? GetInputCount(workflow) : 0);
+        }
+
+        internal static string GetDescription(XElement document)
+        {
+            return document.Elements()
                 .FirstOrDefault(element => element.Name.LocalName == DescriptionElementName)?.Value;
-            metadata.ArgumentRange = Range.Create(0, workflow != null ? GetInputCount(workflow) : 0);
-            metadata.WorkflowElement = workflow;
-            metadata.AssemblyResolver = assemblyResolver;
         }
 
         internal static XElement GetWorkflowElement(XElement document)

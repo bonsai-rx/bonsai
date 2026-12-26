@@ -167,7 +167,7 @@ namespace Bonsai.Core.Tests
             // members of different types are left out, and renamed properties use the externalized name.
             var metadata = ReadMetadata(MappingRulesWorkflowName);
             var names = metadata.GetProperties().Select(property => property.Name).ToArray();
-            CollectionAssert.AreEqual(
+            CollectionAssert.AreEquivalent(
                 new[]
                 {
                     "DueTime",
@@ -203,7 +203,7 @@ namespace Bonsai.Core.Tests
         public void GetProperties_EmbeddedWorkflows_MatchesTypeDescriptor()
         {
             // The externalized properties of every embedded workflow match the type descriptor of the
-            // loaded workflow.
+            // loaded workflow, in the same order.
             var comparedWorkflows = new List<string>();
             foreach (var name in GetEmbeddedWorkflowNames())
             {
@@ -219,13 +219,11 @@ namespace Bonsai.Core.Tests
                     .Select(property => unresolvedNames.Contains(GetPropertyName(property))
                         ? FormatUnresolvedProperty(GetPropertyName(property))
                         : property)
-                    .OrderBy(property => property, StringComparer.Ordinal)
                     .ToArray();
                 var actual = properties
                     .Select(property => property.PropertyType == null
                         ? FormatUnresolvedProperty(property.Name)
                         : FormatProperty(property))
-                    .OrderBy(property => property, StringComparer.Ordinal)
                     .ToArray();
                 CollectionAssert.AreEqual(
                     expected,
@@ -309,6 +307,17 @@ namespace Bonsai.Core.Tests
                 assemblyName => assemblyName.Name == "Missing.Assembly" ? null : Assembly.Load(assemblyName));
             Assert.AreEqual(Range.Create(0, 0), metadata.ArgumentRange);
             Assert.ThrowsException<FileNotFoundException>(() => metadata.GetProperties());
+        }
+
+        [TestMethod]
+        public void WorkflowBuilder_ResolverMetadata_ThrowsArgumentException()
+        {
+            // Metadata read with an assembly resolver has no workflow markup or extension types, and cannot
+            // be used to create a workflow.
+            var metadata = ReadMetadata(MappingRulesWorkflowName, Assembly.Load);
+            Assert.IsNull(metadata.WorkflowMarkup);
+            Assert.AreEqual(0, metadata.GetExtensionTypes().Length);
+            Assert.ThrowsException<ArgumentException>(() => new WorkflowBuilder(metadata));
         }
     }
 }

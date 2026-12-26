@@ -5,21 +5,13 @@ using System.Linq;
 using System.Reflection;
 using System.Xml;
 using System.Xml.Linq;
+using Bonsai.Dag;
 using Bonsai.Expressions;
 
 namespace Bonsai
 {
     class WorkflowPropertyResolver(Func<AssemblyName, Assembly> assemblyResolver)
     {
-        const string NodesElementName = WorkflowMetadataReader.NodesElementName;
-        const string ExpressionElementName = WorkflowMetadataReader.ExpressionElementName;
-        const string WorkflowElementName = nameof(WorkflowExpressionBuilder.Workflow);
-        const string EdgesElementName = nameof(ExpressionBuilderGraphDescriptor.Edges);
-        const string BuilderElementName = nameof(DisableBuilder.Builder);
-        const string CombinatorElementName = nameof(CombinatorBuilder.Combinator);
-        const string OperandElementName = nameof(BinaryOperatorBuilder.Operand);
-        const string EdgeElementName = WorkflowMetadataReader.EdgeElementName;
-        const string PropertyElementName = WorkflowMetadataReader.PropertyElementName;
         const string DisableTypeName = WorkflowMetadataReader.DisableTypeName;
         const string CombinatorTypeName = WorkflowMetadataReader.CombinatorTypeName;
         const string ExternalizedMappingTypeName = WorkflowMetadataReader.ExternalizedMappingTypeName;
@@ -27,6 +19,19 @@ namespace Bonsai
         const string PathAttributeName = nameof(IncludeWorkflowBuilder.Path);
         const string OperandDescription = "The value of the operand used to process the observable sequence.";
         static readonly XNamespace DescriptorNamespace = Constants.XmlNamespace;
+        static readonly XName NodesElementName = DescriptorNamespace + WorkflowMetadataReader.NodesElementName;
+        static readonly XName ExpressionElementName = DescriptorNamespace + WorkflowMetadataReader.ExpressionElementName;
+        static readonly XName EdgesElementName = DescriptorNamespace + nameof(ExpressionBuilderGraphDescriptor.Edges);
+        static readonly XName EdgeElementName = DescriptorNamespace + WorkflowMetadataReader.EdgeElementName;
+        static readonly XName PropertyElementName = DescriptorNamespace + WorkflowMetadataReader.PropertyElementName;
+        static readonly XName WorkflowElementName = DescriptorNamespace + nameof(WorkflowExpressionBuilder.Workflow);
+        static readonly XName BuilderElementName = DescriptorNamespace + nameof(DisableBuilder.Builder);
+        static readonly XName CombinatorElementName = DescriptorNamespace + nameof(CombinatorBuilder.Combinator);
+        static readonly XName OperandElementName = DescriptorNamespace + nameof(BinaryOperatorBuilder.Operand);
+        static readonly XName NameElementName = DescriptorNamespace + nameof(ExternalizedProperty.Name);
+        static readonly XName MemberNameElementName = DescriptorNamespace + nameof(ExternalizedProperty.MemberName);
+        static readonly XName DescriptionElementName = DescriptorNamespace + nameof(ExternalizedProperty.Description);
+        static readonly XName CategoryElementName = DescriptorNamespace + nameof(ExternalizedProperty.Category);
         static readonly string UITypeEditorTypeName = GetFullTypeName(DesignTypes.UITypeEditor);
         static readonly string CustomTypeDescriptorTypeName = typeof(ICustomTypeDescriptor).FullName;
         static readonly string TypeDescriptionProviderAttributeName = typeof(TypeDescriptionProviderAttribute).FullName;
@@ -70,26 +75,15 @@ namespace Bonsai
             if (workflowProperties.TryGetValue(workflow, out List<WorkflowPropertyMetadata> properties))
                 return properties;
 
-            var nodes = workflow.Element(DescriptorNamespace + NodesElementName)?
-                .Elements(DescriptorNamespace + ExpressionElementName)
-                .ToArray() ?? Array.Empty<XElement>();
-            var edges = workflow.Element(DescriptorNamespace + EdgesElementName)?
-                .Elements(DescriptorNamespace + EdgeElementName)
-                .Select(edge => new Edge(
-                    XmlConvert.ToInt32((string)edge.Attribute(nameof(ExpressionBuilderArgumentDescriptor.From))),
-                    XmlConvert.ToInt32((string)edge.Attribute(nameof(ExpressionBuilderArgumentDescriptor.To)))))
-                .ToArray() ?? Array.Empty<Edge>();
-
             properties = new List<WorkflowPropertyMetadata>();
-            for (int i = 0; i < nodes.Length; i++)
+            foreach (var node in GetBuildOrder(workflow))
             {
-                var mappings = GetMappings(nodes[i]);
+                var mappings = GetMappings(node.Value);
                 if (mappings.Count == 0)
                     continue;
 
-                var targetProperties = edges
-                    .Where(edge => edge.From == i)
-                    .Select(edge => GetComponentProperties(GetWorkflowElement(nodes[edge.To])))
+                var targetProperties = node.Successors
+                    .Select(edge => GetComponentProperties(GetWorkflowElement(edge.Target.Value)))
                     .ToArray();
                 foreach (var mapping in mappings)
                 {
@@ -106,12 +100,35 @@ namespace Bonsai
             return properties;
         }
 
+        static IEnumerable<Node<XElement, ExpressionBuilderArgument>> GetBuildOrder(XElement workflow)
+        {
+            var graph = new DirectedGraph<XElement, ExpressionBuilderArgument>();
+            var nodes = workflow.Element(NodesElementName)?
+                .Elements(ExpressionElementName)
+                .Select(graph.Add)
+                .ToArray() ?? Array.Empty<Node<XElement, ExpressionBuilderArgument>>();
+            var edges = workflow.Element(EdgesElementName)?
+                .Elements(EdgeElementName) ?? Enumerable.Empty<XElement>();
+            foreach (var edge in edges)
+            {
+                var from = XmlConvert.ToInt32((string)edge.Attribute(nameof(ExpressionBuilderArgumentDescriptor.From)));
+                var to = XmlConvert.ToInt32((string)edge.Attribute(nameof(ExpressionBuilderArgumentDescriptor.To)));
+                var label = new ExpressionBuilderArgument((string)edge.Attribute(nameof(ExpressionBuilderArgumentDescriptor.Label)));
+                graph.AddEdge(nodes[from], nodes[to], label);
+            }
+
+            var buildOrder = graph.TopologicalSort().ToArray();
+            if (buildOrder.Length != graph.Count)
+                throw new InvalidOperationException("Cannot read the properties of a workflow with cyclical dependencies.");
+            return buildOrder;
+        }
+
         List<Mapping> GetMappings(XElement node)
         {
             var mappings = new List<Mapping>();
             if (IsDescriptorType(node, ExternalizedMappingTypeName))
             {
-                foreach (var property in node.Elements(DescriptorNamespace + PropertyElementName))
+                foreach (var property in node.Elements(PropertyElementName))
                 {
                     mappings.Add(new Mapping(
                         (string)property.Attribute(nameof(ExternalizedMapping.Name)),
@@ -122,14 +139,14 @@ namespace Bonsai
             }
             else if (!IsDescriptorType(node, DisableTypeName) && IsExternalizedProperty(node))
             {
-                var displayName = (string)node.Element(DescriptorNamespace + nameof(ExternalizedProperty.Name));
+                var displayName = (string)node.Element(NameElementName);
                 if (!string.IsNullOrEmpty(displayName))
                 {
                     mappings.Add(new Mapping(
-                        (string)node.Element(DescriptorNamespace + nameof(ExternalizedProperty.MemberName)),
+                        (string)node.Element(MemberNameElementName),
                         displayName,
-                        (string)node.Element(DescriptorNamespace + nameof(ExternalizedProperty.Description)),
-                        (string)node.Element(DescriptorNamespace + nameof(ExternalizedProperty.Category))));
+                        (string)node.Element(DescriptionElementName),
+                        (string)node.Element(CategoryElementName)));
                 }
             }
 
@@ -138,7 +155,7 @@ namespace Bonsai
 
         bool IsExternalizedProperty(XElement node)
         {
-            var memberName = (string)node.Element(DescriptorNamespace + nameof(ExternalizedProperty.MemberName));
+            var memberName = (string)node.Element(MemberNameElementName);
             if (memberName == null)
                 return false;
 
@@ -150,9 +167,9 @@ namespace Bonsai
         {
             var element = node;
             if (IsDescriptorType(element, DisableTypeName))
-                element = element.Element(DescriptorNamespace + BuilderElementName);
+                element = element.Element(BuilderElementName);
             if (element != null && IsDescriptorType(element, CombinatorTypeName))
-                element = element.Element(DescriptorNamespace + CombinatorElementName);
+                element = element.Element(CombinatorElementName);
             return element;
         }
 
@@ -255,7 +272,7 @@ namespace Bonsai
                     properties = GetReflectedProperties(type);
                     if (providerDeclaringTypeName == WorkflowExpressionBuilderTypeName || providerDeclaringTypeName == ReplayTypeName)
                     {
-                        var workflow = element.Element(DescriptorNamespace + WorkflowElementName);
+                        var workflow = element.Element(WorkflowElementName);
                         if (workflow != null)
                             AddProperties(properties, GetWorkflowProperties(workflow));
                     }
@@ -315,7 +332,7 @@ namespace Bonsai
         Dictionary<string, WorkflowPropertyMetadata> GetOperandProperties(XElement element)
         {
             var properties = new Dictionary<string, WorkflowPropertyMetadata>();
-            var operand = element.Element(DescriptorNamespace + OperandElementName);
+            var operand = element.Element(OperandElementName);
             var operandType = operand != null ? typeMap.GetElementType(operand) : null;
             var valueProperty = operandType != null ? FindProperty(operandType, ValuePropertyName) : null;
             if (valueProperty != null)
@@ -348,7 +365,7 @@ namespace Bonsai
                 return properties;
 
             var attributes = GetPropertyAttributes(type, valueProperty);
-            var memberName = (string)element.Element(DescriptorNamespace + nameof(PropertySource.MemberName));
+            var memberName = (string)element.Element(MemberNameElementName);
             var elementType = genericType.GetGenericArguments()[0];
             var memberProperty = !string.IsNullOrEmpty(memberName) ? FindProperty(elementType, memberName) : null;
             if (memberProperty != null)
@@ -601,12 +618,6 @@ namespace Bonsai
         {
             public readonly Dictionary<string, WorkflowPropertyMetadata> Properties = properties;
             public readonly bool HasCustomDescriptor = hasCustomDescriptor;
-        }
-
-        readonly struct Edge(int from, int to)
-        {
-            public readonly int From = from;
-            public readonly int To = to;
         }
 
         readonly struct Mapping(string name, string displayName, string description, string category)

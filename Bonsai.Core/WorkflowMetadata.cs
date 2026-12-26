@@ -1,7 +1,5 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Reflection;
 using System.Xml.Linq;
 
@@ -12,43 +10,55 @@ namespace Bonsai
     /// </summary>
     public class WorkflowMetadata
     {
-        internal bool Legacy { get; set; }
-
-        internal HashSet<Type> Types { get; set; }
-
-        internal XElement WorkflowElement { get; set; }
-
-        internal Func<AssemblyName, Assembly> AssemblyResolver { get; set; }
-
+        Range<int> argumentRange;
         WorkflowPropertyMetadata[] properties;
+
+        internal WorkflowMetadata(XElement document, Func<AssemblyName, Assembly> assemblyResolver)
+        {
+            Description = WorkflowMetadataReader.GetDescription(document);
+            WorkflowElement = WorkflowMetadataReader.GetWorkflowElement(document);
+            AssemblyResolver = assemblyResolver;
+        }
+
+        internal XElement WorkflowElement { get; }
+
+        internal Func<AssemblyName, Assembly> AssemblyResolver { get; }
 
         /// <summary>
         /// Gets the description of the workflow.
         /// </summary>
-        public string Description { get; internal set; }
+        public string Description { get; }
 
         /// <summary>
         /// Gets the raw XML markup of the workflow.
         /// </summary>
-        public string WorkflowMarkup { get; internal set; }
+        public virtual string WorkflowMarkup => null;
 
         /// <summary>
         /// Gets the range of input arguments accepted by the workflow.
         /// </summary>
-        public Range<int> ArgumentRange { get; internal set; }
+        public Range<int> ArgumentRange
+        {
+            get
+            {
+                argumentRange ??= WorkflowMetadataReader.GetArgumentRange(WorkflowElement);
+                return argumentRange;
+            }
+        }
 
         /// <summary>
         /// Gets the externalized properties of the workflow.
         /// </summary>
         /// <returns>
         /// An array that contains the externalized properties of the workflow, in the order in which
-        /// they are declared.
+        /// they appear when the workflow is loaded.
         /// </returns>
         /// <exception cref="FileNotFoundException">
         /// An assembly required to resolve the externalized properties could not be found.
         /// </exception>
         /// <exception cref="InvalidOperationException">
-        /// An included workflow could not be found or includes itself, or a type could not be resolved.
+        /// An included workflow could not be found or includes itself, a type could not be resolved,
+        /// or the workflow has cyclical dependencies.
         /// </exception>
         /// <exception cref="NotSupportedException">
         /// The workflow is saved in the legacy descriptor format.
@@ -57,7 +67,7 @@ namespace Bonsai
         {
             if (properties == null)
             {
-                if (WorkflowElement == null || AssemblyResolver == null)
+                if (WorkflowElement == null)
                     return Array.Empty<WorkflowPropertyMetadata>();
                 properties = WorkflowPropertyResolver.GetProperties(WorkflowElement, AssemblyResolver);
             }
@@ -71,10 +81,9 @@ namespace Bonsai
         /// <returns>
         /// An array that contains all the types that are required to deserialize the XML markup.
         /// </returns>
-        public Type[] GetExtensionTypes()
+        public virtual Type[] GetExtensionTypes()
         {
-            System.Reflection.Assembly.GetExecutingAssembly().GetTypes();
-            return (Types ?? Enumerable.Empty<Type>()).ToArray();
+            return Type.EmptyTypes;
         }
     }
 }

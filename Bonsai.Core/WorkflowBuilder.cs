@@ -10,6 +10,7 @@ using System.Reactive.Linq;
 using System.Reflection;
 using System.Xml.Schema;
 using System.Xml;
+using System.Xml.Linq;
 using System.Diagnostics;
 using System.Reflection.Emit;
 using Bonsai.Properties;
@@ -60,6 +61,13 @@ namespace Bonsai
         /// <param name="metadata">
         /// The <see cref="WorkflowMetadata"/> instance representing the retrieved metadata.
         /// </param>
+        /// <exception cref="ArgumentNullException">
+        /// <paramref name="metadata"/> is <see langword="null"/>.
+        /// </exception>
+        /// <exception cref="ArgumentException">
+        /// <paramref name="metadata"/> was read with an assembly resolver, which does not support
+        /// deserialization.
+        /// </exception>
         public WorkflowBuilder(WorkflowMetadata metadata)
             : this()
         {
@@ -106,35 +114,19 @@ namespace Bonsai
         /// <summary>
         /// Reads workflow metadata from the serializable XML workflow representation.
         /// </summary>
+        /// <remarks>
+        /// Reading the metadata loads no assemblies. The types required to deserialize the workflow
+        /// are resolved when <see cref="WorkflowMetadata.WorkflowMarkup"/> or
+        /// <see cref="WorkflowMetadata.GetExtensionTypes"/> is first accessed.
+        /// </remarks>
         /// <param name="reader">The <see cref="XmlReader"/> stream from which the metadata is retrieved.</param>
         /// <returns>
         /// A <see cref="WorkflowMetadata"/> instance containing the retrieved metadata.
         /// </returns>
         public static WorkflowMetadata ReadMetadata(XmlReader reader)
         {
-            reader.MoveToContent();
-            var baseUri = reader.BaseURI;
-            string markup;
-            using (var documentReader = reader.ReadSubtree())
-            {
-                documentReader.MoveToContent();
-                markup = documentReader.ReadOuterXml();
-            }
-
-            WorkflowMetadata metadata;
-            using (var markupReader = XmlReader.Create(new StringReader(markup), null, baseUri))
-            {
-                markupReader.MoveToContent();
-                metadata = ReadMetadata(markupReader, new HashSet<string>());
-            }
-
-            using (var markupReader = XmlReader.Create(new StringReader(markup), null, baseUri))
-            {
-                var document = WorkflowMetadataReader.LoadDocument(markupReader);
-                WorkflowMetadataReader.Initialize(metadata, document, ClrNamespace.ResolveAssembly);
-            }
-
-            return metadata;
+            var document = WorkflowMetadataReader.LoadDocument(reader);
+            return new RuntimeWorkflowMetadata(document);
         }
 
         /// <summary>
@@ -165,71 +157,98 @@ namespace Bonsai
             return WorkflowMetadataReader.ReadMetadata(reader, assemblyResolver);
         }
 
-        static WorkflowMetadata ReadMetadata(XmlReader reader, HashSet<string> visitedWorkflows)
+        static RuntimeBinding GetRuntimeBinding(XElement document, HashSet<string> visitedWorkflows)
         {
-            var metadata = new WorkflowMetadata();
-            var serializerNamespaces = new SerializerNamespaces();
-            if (reader.MoveToFirstAttribute())
-            {
-                do
-                {
-                    if (reader.Prefix != "xmlns") continue;
-                    serializerNamespaces.Add(reader.LocalName, reader.Value);
-                }
-                while (reader.MoveToNextAttribute());
-            }
-
-            reader.ReadStartElement(typeof(WorkflowBuilder).Name);
-
-            if (reader.IsStartElement(WorkflowMetadataReader.DescriptionElementName))
-            {
-                metadata.Description = reader.ReadElementContentAsString();
-            }
-
             var types = new HashSet<Type>();
             var workflowMarkup = string.Empty;
-            if (reader.IsStartElement(WorkflowMetadataReader.WorkflowElementName))
+            var legacy = false;
+            var workflow = WorkflowMetadataReader.GetWorkflowElement(document);
+            if (workflow != null)
             {
-                if (reader.NamespaceURI != Constants.XmlNamespace)
+                using var workflowReader = workflow.CreateReader();
+                workflowReader.MoveToContent();
+                if (workflow.Name.NamespaceName != Constants.XmlNamespace)
                 {
-                    workflowMarkup = ConvertDescriptorMarkup(reader.ReadOuterXml());
+                    workflowMarkup = ConvertDescriptorMarkup(workflowReader.ReadOuterXml());
                 }
-                else workflowMarkup = ReadXmlExtensions(reader, types, visitedWorkflows, serializerNamespaces);
+                else
+                {
+                    var serializerNamespaces = new SerializerNamespaces();
+                    foreach (var attribute in document.Attributes())
+                    {
+                        if (attribute.Name.Namespace == XNamespace.Xmlns)
+                            serializerNamespaces.Add(attribute.Name.LocalName, attribute.Value);
+                    }
+
+                    workflowMarkup = ReadXmlExtensions(workflowReader, types, visitedWorkflows, serializerNamespaces);
+                }
             }
 
-            if (reader.ReadToNextSibling(ExtensionTypeNodeName))
+            var extensionTypes = document.Elements().FirstOrDefault(element => element.Name.LocalName == ExtensionTypeNodeName);
+            if (extensionTypes != null)
             {
-                reader.ReadStartElement();
-                while (reader.ReadToNextSibling(TypeNodeName))
+                foreach (var typeElement in extensionTypes.Elements().Where(element => element.Name.LocalName == TypeNodeName))
                 {
-                    var typeName = reader.ReadElementString();
-                    var type = LookupType(typeName);
+                    var type = LookupType(typeElement.Value);
                     var proxyTypeAttribute = (ProxyTypeAttribute)Attribute.GetCustomAttribute(type, typeof(ProxyTypeAttribute));
                     if (proxyTypeAttribute != null) type = proxyTypeAttribute.Destination;
                     types.Add(type);
                 }
 
-                if (reader.NodeType == XmlNodeType.EndElement && reader.Name == ExtensionTypeNodeName)
-                {
-                    reader.ReadEndElement();
-                }
-
                 types.ExceptWith(SerializerExtraTypes);
-                metadata.Legacy = true;
+                legacy = true;
             }
 
-            metadata.Types = types;
-            metadata.WorkflowMarkup = workflowMarkup;
-            return metadata;
+            return new RuntimeBinding(workflowMarkup, types, legacy);
         }
 
         void DeserializeFromMetadata(WorkflowMetadata metadata)
         {
+            if (metadata == null)
+                throw new ArgumentNullException(nameof(metadata));
+            if (metadata is not RuntimeWorkflowMetadata runtimeMetadata)
+            {
+                throw new ArgumentException(
+                    "The workflow metadata was read without runtime types and cannot be used to create a workflow.",
+                    nameof(metadata));
+            }
+
             Description = metadata.Description;
-            var serializer = metadata.Legacy ? GetXmlSerializerLegacy(metadata.Types) : GetXmlSerializer(metadata.Types);
-            using var workflowReader = new StringReader(metadata.WorkflowMarkup);
+            var binding = runtimeMetadata.Binding;
+            var serializer = binding.Legacy ? GetXmlSerializerLegacy(binding.Types) : GetXmlSerializer(binding.Types);
+            using var workflowReader = new StringReader(binding.WorkflowMarkup);
             var descriptor = (ExpressionBuilderGraphDescriptor)serializer.Deserialize(workflowReader);
             workflow.AddDescriptor(descriptor);
+        }
+
+        sealed class RuntimeWorkflowMetadata : WorkflowMetadata
+        {
+            readonly Lazy<RuntimeBinding> binding;
+
+            public RuntimeWorkflowMetadata(XElement document)
+                : base(document, ClrNamespace.ResolveAssembly)
+            {
+                binding = new Lazy<RuntimeBinding>(() => GetRuntimeBinding(document, new HashSet<string>()));
+            }
+
+            public RuntimeBinding Binding => binding.Value;
+
+            public override string WorkflowMarkup => Binding.WorkflowMarkup;
+
+            public override Type[] GetExtensionTypes()
+            {
+                System.Reflection.Assembly.GetExecutingAssembly().GetTypes();
+                return Binding.Types.ToArray();
+            }
+        }
+
+        sealed class RuntimeBinding(string workflowMarkup, HashSet<Type> types, bool legacy)
+        {
+            public string WorkflowMarkup { get; } = workflowMarkup;
+
+            public HashSet<Type> Types { get; } = types;
+
+            public bool Legacy { get; } = legacy;
         }
 
         #region IXmlSerializable Members
@@ -241,7 +260,7 @@ namespace Bonsai
 
         void IXmlSerializable.ReadXml(XmlReader reader)
         {
-            var metadata = ReadMetadata(reader, new HashSet<string>());
+            var metadata = ReadMetadata(reader);
             DeserializeFromMetadata(metadata);
             reader.ReadEndElement();
         }
@@ -1049,9 +1068,8 @@ namespace Bonsai
                                     {
                                         using var workflowStream = WorkflowMetadataReader.OpenWorkflowStream(path, Assembly.Load);
                                         using var workflowReader = XmlReader.Create(workflowStream, null, path);
-                                        workflowReader.MoveToContent();
-                                        var nestedMetadata = ReadMetadata(workflowReader, visitedWorkflows);
-                                        types.UnionWith(nestedMetadata.Types);
+                                        var document = WorkflowMetadataReader.LoadDocument(workflowReader);
+                                        types.UnionWith(GetRuntimeBinding(document, visitedWorkflows).Types);
                                     }
                                     catch (IOException) { }
                                     catch (XmlException) { }
