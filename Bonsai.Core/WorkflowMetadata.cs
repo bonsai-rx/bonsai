@@ -76,6 +76,24 @@ namespace Bonsai
         }
 
         /// <summary>
+        /// Gets the names of the assemblies referenced by the workflow and by every workflow it includes.
+        /// </summary>
+        /// <returns>
+        /// An array of <see cref="AssemblyName"/> objects containing the names of the referenced
+        /// assemblies.
+        /// </returns>
+        /// <exception cref="FileNotFoundException">
+        /// An assembly containing an included workflow could not be found.
+        /// </exception>
+        /// <exception cref="InvalidOperationException">
+        /// An included workflow could not be found.
+        /// </exception>
+        public AssemblyName[] GetReferencedAssemblies()
+        {
+            return WorkflowMetadataReader.GetReferencedAssemblies(WorkflowElement, AssemblyResolver);
+        }
+
+        /// <summary>
         /// Gets the extension types required to deserialize the XML markup.
         /// </summary>
         /// <returns>

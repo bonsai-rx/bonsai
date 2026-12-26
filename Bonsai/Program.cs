@@ -192,7 +192,14 @@ namespace Bonsai
                     var workflowFiles = Directory.GetFiles(searchPath, $"*{NuGet.Constants.BonsaiExtension}", SearchOption.AllDirectories);
                     
                     ConfigurationHelper.SetAssemblyResolve(packageConfiguration);
-                    var packageDependencies = DependencyInspector.GetPackageDependencies(workflowFiles, packageConfiguration);
+                    Configuration.PackageReference[] packageDependencies;
+                    try { packageDependencies = DependencyInspector.GetPackageDependencies(workflowFiles, packageConfiguration); }
+                    catch (InvalidOperationException ex)
+                    {
+                        Console.Error.WriteLine(ex.Message);
+                        return ErrorExitCode;
+                    }
+
                     var environmentConfigFile = Path.ChangeExtension(bootstrapperPath, ".config");
                     var environmentConfiguration = new PackageConfiguration();
                     foreach (var dependency in packageDependencies)

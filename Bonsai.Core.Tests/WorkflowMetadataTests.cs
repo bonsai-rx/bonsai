@@ -310,6 +310,80 @@ namespace Bonsai.Core.Tests
         }
 
         [TestMethod]
+        public void GetReferencedAssemblies_IncludedWorkflow_ReturnsNamesAsWritten()
+        {
+            // Assembly names come from element types, type arguments and included workflows, as
+            // written and without resolving any type, while the values set on an include are ignored.
+            var includedPath = Path.Combine(Path.GetTempPath(), $"Bonsai.Core.Tests.{Guid.NewGuid():N}.bonsai");
+            File.WriteAllText(
+                includedPath,
+                """
+                <WorkflowBuilder xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                                 xmlns:included="clr-namespace:Included;assembly=Included.Assembly"
+                                 xmlns="https://bonsai-rx.org/2018/workflow">
+                  <Workflow>
+                    <Nodes>
+                      <Expression xsi:type="Combinator">
+                        <Combinator xsi:type="included:Operator" />
+                      </Expression>
+                    </Nodes>
+                    <Edges />
+                  </Workflow>
+                </WorkflowBuilder>
+                """);
+            try
+            {
+                var metadata = ReadMetadataFromText(
+                    $"""
+                    <WorkflowBuilder xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                                     xmlns:argument="clr-namespace:Arguments;assembly=Argument.Assembly"
+                                     xmlns:ignored="clr-namespace:Ignored;assembly=Ignored.Assembly"
+                                     xmlns="https://bonsai-rx.org/2018/workflow">
+                      <Workflow>
+                        <Nodes>
+                          <Expression xsi:type="WorkflowProperty" TypeArguments="argument:Value" />
+                          <Expression xsi:type="IncludeWorkflow" Path="{includedPath}">
+                            <Value xsi:type="ignored:Value" />
+                          </Expression>
+                        </Nodes>
+                        <Edges />
+                      </Workflow>
+                    </WorkflowBuilder>
+                    """,
+                    assemblyName => null);
+                CollectionAssert.AreEqual(
+                    new[] { "Bonsai.Core", "Argument.Assembly", "Included.Assembly" },
+                    metadata.GetReferencedAssemblies().Select(assemblyName => assemblyName.Name).ToArray());
+            }
+            finally
+            {
+                File.Delete(includedPath);
+            }
+        }
+
+        [TestMethod]
+        public void GetReferencedAssemblies_EmbeddedInclude_IncludesContainingAssembly()
+        {
+            // An assembly containing an included workflow is referenced even when the included
+            // workflow uses no type declared in it.
+            var metadata = ReadMetadataFromText(
+                """
+                <WorkflowBuilder xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="https://bonsai-rx.org/2018/workflow">
+                  <Workflow>
+                    <Nodes>
+                      <Expression xsi:type="IncludeWorkflow" Path="Bonsai.Core.Tests:WorkflowMetadata.ArgumentRange.DisabledInput.bonsai" />
+                    </Nodes>
+                    <Edges />
+                  </Workflow>
+                </WorkflowBuilder>
+                """,
+                Assembly.Load);
+            CollectionAssert.AreEqual(
+                new[] { "Bonsai.Core", "Bonsai.Core.Tests" },
+                metadata.GetReferencedAssemblies().Select(assemblyName => assemblyName.Name).ToArray());
+        }
+
+        [TestMethod]
         public void WorkflowBuilder_ResolverMetadata_ThrowsArgumentException()
         {
             // Metadata read with an assembly resolver has no workflow markup or extension types, and cannot

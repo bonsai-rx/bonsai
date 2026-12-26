@@ -19,7 +19,7 @@ namespace Bonsai.Expressions
     /// </summary>
     [DefaultProperty(nameof(Path))]
     [WorkflowElementCategory(ElementCategory.Workflow)]
-    [XmlType("IncludeWorkflow", Namespace = Constants.XmlNamespace)]
+    [XmlType(WorkflowMetadataReader.IncludeWorkflowTypeName, Namespace = Constants.XmlNamespace)]
     [TypeDescriptionProvider(typeof(IncludeWorkflowTypeDescriptionProvider))]
     public sealed class IncludeWorkflowBuilder : VariableArgumentExpressionBuilder, IGroupWorkflowBuilder, INamedElement, IRequireBuildContext
     {

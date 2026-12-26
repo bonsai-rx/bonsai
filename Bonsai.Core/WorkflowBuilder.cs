@@ -30,7 +30,7 @@ namespace Bonsai
         readonly ExpressionBuilderGraph workflow;
         const string DynamicAssemblyPrefix = "@Dynamic";
         const string VersionAttributeName = "Version";
-        const string IncludeWorkflowTypeName = "IncludeWorkflow";
+        const string IncludeWorkflowTypeName = WorkflowMetadataReader.IncludeWorkflowTypeName;
         const string ExtensionTypeNodeName = "ExtensionTypes";
         const string TypeNodeName = "Type";
 

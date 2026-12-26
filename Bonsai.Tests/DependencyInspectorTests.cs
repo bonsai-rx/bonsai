@@ -23,12 +23,8 @@ public sealed class DependencyInspectorTests
     const string CorePackageId = "Bonsai.Core";
     const string CorePackageVersion = "1.0.0";
 
-    // The workflow contains a single IncludeWorkflow element whose Path references the Bonsai.Core
-    // assembly. The inspector loads that assembly through the MetadataLoadContext, while Bonsai.Core
-    // is also auto-seeded as the runtime instance of typeof(WorkflowBuilder).Assembly, so the same
-    // logical assembly arrives twice as two distinct Assembly instances. The resource name does not
-    // exist, which is fine because ReadMetadata swallows the missing-resource failure and the
-    // inspector only needs the assembly name from the Path attribute.
+    // The workflow contains a single IncludeWorkflow element whose Path names a resource that does
+    // not exist in the Bonsai.Core assembly.
     const string IncludeWorkflowMarkup =
         """
         <?xml version="1.0" encoding="utf-8"?>
@@ -44,11 +40,30 @@ public sealed class DependencyInspectorTests
         </WorkflowBuilder>
         """;
 
+    // The workflow references Bonsai.Core through an operator type, while Bonsai.Core is also always
+    // added as a dependency, so the same assembly is collected twice.
+    const string CoreTypeWorkflowMarkup =
+        """
+        <?xml version="1.0" encoding="utf-8"?>
+        <WorkflowBuilder Version="2.8.5"
+                         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                         xmlns:rx="clr-namespace:Bonsai.Reactive;assembly=Bonsai.Core"
+                         xmlns="https://bonsai-rx.org/2018/workflow">
+          <Workflow>
+            <Nodes>
+              <Expression xsi:type="Combinator">
+                <Combinator xsi:type="rx:Timer" />
+              </Expression>
+            </Nodes>
+            <Edges />
+          </Workflow>
+        </WorkflowBuilder>
+        """;
+
     // The assembly location uses the default Packages\<id>.<version> layout so the package mapping
     // resolves Bonsai.Core to its package id, using the realistic Bonsai.Core package id. The test
     // also materializes the real Bonsai.Core.dll at this location so the MetadataLoadContext can load
-    // it when resolving the IncludeWorkflow reference, producing a metadata instance distinct from the
-    // auto-seeded runtime instance.
+    // it when looking for an included workflow.
     static readonly string CorePackageLocation = $@"Packages\{CorePackageId}.{CorePackageVersion}\lib\{CoreAssembly}.dll";
 
     static readonly string CoreConfigurationMarkup =
@@ -155,12 +170,24 @@ public sealed class DependencyInspectorTests
 
     [TestMethod]
     // Regression test for https://github.com/bonsai-rx/bonsai/issues/2336
-    public void GetPackageDependencies_AssemblyArrivesFromRuntimeAndMetadataContext_ReturnsPackageOnce()
+    public void GetPackageDependencies_AssemblyCollectedTwice_ReturnsPackageOnce()
     {
-        var packageIds = GetWorkflowPackageIds("IncludeWorkflowDependency.bonsai", IncludeWorkflowMarkup, CoreConfigurationMarkup, CorePackageLocation, typeof(WorkflowBuilder).Assembly.Location);
+        var packageIds = GetWorkflowPackageIds("CoreTypeDependency.bonsai", CoreTypeWorkflowMarkup, CoreConfigurationMarkup);
         var distinctCount = packageIds.Distinct(StringComparer.OrdinalIgnoreCase).Count();
 
         Assert.AreEqual(distinctCount, packageIds.Length, "the collected package ids should contain no duplicates");
         Assert.AreEqual(1, packageIds.Count(id => string.Equals(id, CorePackageId, StringComparison.OrdinalIgnoreCase)), "the core package should appear exactly once");
+    }
+
+    [TestMethod]
+    public void GetPackageDependencies_MissingInclude_ThrowsInvalidOperationException()
+    {
+        // A workflow that cannot run because an included workflow is missing produces no package.
+        Assert.ThrowsException<InvalidOperationException>(() => GetWorkflowPackageIds(
+            "IncludeWorkflowDependency.bonsai",
+            IncludeWorkflowMarkup,
+            CoreConfigurationMarkup,
+            CorePackageLocation,
+            typeof(WorkflowBuilder).Assembly.Location));
     }
 }

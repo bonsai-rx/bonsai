@@ -6,21 +6,21 @@ using System.Reflection;
 using System.Text;
 using System.Xml.Linq;
 using System.Xml.Serialization;
+using Bonsai.Expressions;
 
 namespace Bonsai
 {
     class WorkflowTypeMap
     {
-        const string CoreAssemblyName = "Bonsai.Core";
-        const string CoreNamespace = "Bonsai";
-        const string ExpressionsNamespace = WorkflowMetadataReader.ExpressionsNamespace;
         const string ClrNamespaceScheme = "clr-namespace";
         const string AssemblyNameArgument = ";assembly=";
+        internal static readonly string CoreAssemblyName = typeof(ExpressionBuilder).Assembly.GetName().Name;
+        static readonly string CoreNamespace = typeof(WorkflowBuilder).Namespace;
+        static readonly string ExpressionsNamespace = typeof(ExpressionBuilder).Namespace;
         static readonly string XmlTypeAttributeName = typeof(XmlTypeAttribute).FullName;
         static readonly string ObsoleteAttributeName = typeof(ObsoleteAttribute).FullName;
         static readonly string ProxyTypeAttributeName = typeof(ProxyTypeAttribute).FullName;
 
-        readonly string coreAssemblyName;
         readonly Dictionary<string, Type> forwardedTypes = new();
         readonly Dictionary<Type, Type> proxyTypes = new();
         readonly Dictionary<string, Type> defaultTypes = new();
@@ -29,7 +29,6 @@ namespace Bonsai
         {
             AssemblyResolver = assemblyResolver ?? throw new ArgumentNullException(nameof(assemblyResolver));
             var coreAssembly = ResolveAssembly(new AssemblyName(CoreAssemblyName));
-            coreAssemblyName = coreAssembly.GetName().Name;
 
             var legacyTypes = new Dictionary<string, Type>();
             foreach (var type in coreAssembly.GetTypes())
@@ -47,7 +46,7 @@ namespace Bonsai
                     if (!type.IsAbstract && (!obsolete || proxyType != null) && !string.IsNullOrEmpty(xmlTypeName))
                     {
                         var arity = type.GetGenericArguments().Length.ToString(CultureInfo.InvariantCulture);
-                        forwardedTypes.Add($"{type.Namespace}.{xmlTypeName}`{arity},{coreAssemblyName}", type);
+                        forwardedTypes.Add($"{type.Namespace}.{xmlTypeName}`{arity},{CoreAssemblyName}", type);
                     }
                 }
                 else if (type.Namespace == ExpressionsNamespace || type.Namespace == CoreNamespace)
@@ -164,7 +163,7 @@ namespace Bonsai
             if (xmlNamespace == Constants.XmlNamespace)
             {
                 typeNamespace = ExpressionsNamespace;
-                assemblyName = coreAssemblyName;
+                assemblyName = CoreAssemblyName;
             }
             else ParseClrNamespace(xmlNamespace, out typeNamespace, out assemblyName);
 
@@ -179,7 +178,7 @@ namespace Bonsai
             return type.IsGenericTypeDefinition ? type.MakeGenericType(typeArguments) : type;
         }
 
-        static void ParseClrNamespace(string xmlNamespace, out string typeNamespace, out string assemblyName)
+        internal static void ParseClrNamespace(string xmlNamespace, out string typeNamespace, out string assemblyName)
         {
             var path = SplitPrefix(xmlNamespace, out string scheme);
             if (scheme != ClrNamespaceScheme)
@@ -202,7 +201,7 @@ namespace Bonsai
             }
         }
 
-        static string GetNamespace(XElement element, string prefix)
+        internal static string GetNamespace(XElement element, string prefix)
         {
             var xmlNamespace = string.IsNullOrEmpty(prefix)
                 ? element.GetDefaultNamespace()
@@ -212,7 +211,7 @@ namespace Bonsai
             return xmlNamespace.NamespaceName;
         }
 
-        static string SplitPrefix(string value, out string prefix)
+        internal static string SplitPrefix(string value, out string prefix)
         {
             var index = value.IndexOf(':');
             if (index < 0)

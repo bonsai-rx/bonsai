@@ -377,11 +377,10 @@ namespace Bonsai
             Console.Error.WriteLine(message);
         }
 
-        static int ShowManifestReadError(string path, string message)
+        static int ShowExportPackageError(string format, string path, string message)
         {
             MessageBox.Show(
-                string.Format(Resources.ExportPackageManifestReadError,
-                Path.GetFileName(path), message),
+                string.Format(format, Path.GetFileName(path), message),
                 typeof(Launcher).Namespace,
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
@@ -398,7 +397,14 @@ namespace Bonsai
 
             var metadataPath = Path.ChangeExtension(fileName, NuGetConstants.ManifestExtension);
             var manifest = GalleryPackage.OpenManifest(metadataPath);
-            var packageBuilder = GalleryPackage.CreatePackageBuilder(fileName, manifest, packageConfiguration);
+            PackageBuilder packageBuilder;
+            try { packageBuilder = GalleryPackage.CreatePackageBuilder(fileName, manifest, packageConfiguration); }
+            catch (InvalidOperationException ex)
+            {
+                Console.Error.WriteLine(string.Format(Resources.ExportPackageCreateError, Path.GetFileName(fileName), ex.Message));
+                return Program.ErrorExitCode;
+            }
+
             var packageFileName = packageBuilder.Id + "." + packageBuilder.Version + NuGetConstants.PackageExtension;
             FileUtility.Replace(sourceFile =>
             {
@@ -426,15 +432,31 @@ namespace Bonsai
                     ? GalleryPackage.OpenManifest(metadataPath)
                     : GalleryPackage.CreateDefaultManifest(metadataPath);
             }
-            catch (XmlException ex) { return ShowManifestReadError(metadataPath, ex.Message); }
+            catch (XmlException ex)
+            {
+                return ShowExportPackageError(
+                    Resources.ExportPackageManifestReadError,
+                    metadataPath,
+                    ex.Message);
+            }
             catch (InvalidOperationException ex)
             {
-                return ShowManifestReadError(
+                return ShowExportPackageError(
+                    Resources.ExportPackageManifestReadError,
                     metadataPath,
                     ex.InnerException != null ? ex.InnerException.Message : ex.Message);
             }
 
-            var builder = GalleryPackage.CreatePackageBuilder(fileName, manifest, packageConfiguration);
+            PackageBuilder builder;
+            try { builder = GalleryPackage.CreatePackageBuilder(fileName, manifest, packageConfiguration); }
+            catch (InvalidOperationException ex)
+            {
+                return ShowExportPackageError(
+                    Resources.ExportPackageCreateError,
+                    fileName,
+                    ex.Message);
+            }
+
             using (var builderDialog = new GalleryPackageBuilderDialog())
             {
                 Environment.CurrentDirectory = Path.GetDirectoryName(fileName);

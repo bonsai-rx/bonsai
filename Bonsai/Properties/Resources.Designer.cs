@@ -79,6 +79,17 @@ namespace Bonsai.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to There was an error creating the package for the workflow file &apos;{0}&apos;. Detailed error message:
+        ///
+        ///{1}.
+        /// </summary>
+        internal static string ExportPackageCreateError {
+            get {
+                return ResourceManager.GetString("ExportPackageCreateError", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to There was an error reading the existing package manifest file &apos;{0}&apos;. Please make sure that the file is accessible and that it has a correct format. Detailed error message:
         ///
         ///{1}.
