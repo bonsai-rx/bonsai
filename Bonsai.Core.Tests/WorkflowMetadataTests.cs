@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Xml;
 
 namespace Bonsai.Core.Tests
@@ -15,7 +16,6 @@ namespace Bonsai.Core.Tests
     public class WorkflowMetadataTests
     {
         const string MappingRulesWorkflowName = "WorkflowMetadata.Properties.MappingRules.bonsai";
-        const string UITypeEditorTypeName = "System.Drawing.Design.UITypeEditor";
 
         static Stream LoadEmbeddedResource(string name)
         {
@@ -46,15 +46,21 @@ namespace Bonsai.Core.Tests
             return WorkflowBuilder.ReadMetadata(reader, assemblyResolver);
         }
 
-        static WorkflowMetadata ReadMetadataFromText(string text, Func<AssemblyName, Assembly> assemblyResolver)
+        static string FormatProperty(WorkflowPropertyMetadata property)
         {
-            using var reader = XmlReader.Create(new StringReader(text));
-            return WorkflowBuilder.ReadMetadata(reader, assemblyResolver);
+            return $"{property.Name} : {property.PropertyType?.FullName} | {property.Description} | {property.Category} | " +
+                $"{property.IsReadOnly} | {property.GetEditorTypeName(DesignTypes.UITypeEditor)} | {property.ConverterTypeName}";
         }
 
-        static string FormatProperty(string name, Type propertyType, string description, string category, string editorTypeName, string converterTypeName)
+        static WorkflowPropertyMetadata CreatePropertyMetadata(PropertyDescriptor property)
         {
-            return $"{name} : {propertyType?.FullName} | {description} | {category} | {editorTypeName} | {converterTypeName}";
+            return new WorkflowPropertyMetadata(
+                property.Name,
+                property.PropertyType,
+                property.IsReadOnly,
+                property.Attributes,
+                property.Description,
+                property.Category);
         }
 
         static string FormatUnresolvedProperty(string name)
@@ -65,17 +71,6 @@ namespace Bonsai.Core.Tests
         static string GetPropertyName(string formattedProperty)
         {
             return formattedProperty.Substring(0, formattedProperty.IndexOf(" : ", StringComparison.Ordinal));
-        }
-
-        static string FormatProperty(WorkflowPropertyMetadata property)
-        {
-            return FormatProperty(
-                property.Name,
-                property.PropertyType,
-                property.Description,
-                property.Category,
-                property.EditorTypeName,
-                property.ConverterTypeName);
         }
 
         static bool TryLoadIncludedWorkflows(ExpressionBuilderGraph workflow, HashSet<string> includePaths)
@@ -124,23 +119,10 @@ namespace Bonsai.Core.Tests
             var properties = new List<string>();
             foreach (PropertyDescriptor property in TypeDescriptor.GetProperties(workflowBuilder.Workflow))
             {
-                Type propertyType;
-                try { propertyType = property.PropertyType; }
+                try { _ = property.PropertyType; }
                 catch (IndexOutOfRangeException) { continue; }
 
-                var editor = property.Attributes[typeof(EditorAttribute)] as EditorAttribute;
-                var editorTypeName = editor != null && editor.EditorBaseTypeName?.Split(',')[0].Trim() == UITypeEditorTypeName
-                    ? editor.EditorTypeName
-                    : null;
-                var converter = property.Attributes[typeof(TypeConverterAttribute)] as TypeConverterAttribute;
-                var converterTypeName = string.IsNullOrEmpty(converter?.ConverterTypeName) ? null : converter.ConverterTypeName;
-                properties.Add(FormatProperty(
-                    property.Name,
-                    propertyType,
-                    property.Description,
-                    property.Category,
-                    editorTypeName,
-                    converterTypeName));
+                properties.Add(FormatProperty(CreatePropertyMetadata(property)));
             }
 
             return properties.ToArray();
@@ -197,6 +179,131 @@ namespace Bonsai.Core.Tests
             Assert.AreEqual(typeof(int), properties[0].PropertyType);
             Assert.IsNull(properties[1].PropertyType);
             Assert.AreEqual("The gain applied by the operator.", properties[1].Description);
+        }
+
+        static WorkflowBuilder CreateMappingWorkflow(ExpressionBuilder target, params string[] propertyNames)
+        {
+            var workflow = new WorkflowBuilder();
+            var mapping = new ExternalizedMappingBuilder();
+            foreach (var name in propertyNames)
+                mapping.ExternalizedProperties.Add(new ExternalizedMapping { Name = name });
+            var mappingNode = workflow.Workflow.Add(mapping);
+            var targetNode = workflow.Workflow.Add(target);
+            workflow.Workflow.AddEdge(mappingNode, targetNode, new ExpressionBuilderArgument());
+            return workflow;
+        }
+
+        static XmlReader CreateReader(WorkflowBuilder workflow)
+        {
+            var builder = new StringBuilder();
+            using (var writer = XmlWriter.Create(builder))
+            {
+                WorkflowBuilder.Serializer.Serialize(writer, workflow);
+            }
+
+            return XmlReader.Create(new StringReader(builder.ToString()));
+        }
+
+        static WorkflowMetadata ReadMetadata(WorkflowBuilder workflow)
+        {
+            using var reader = CreateReader(workflow);
+            return WorkflowBuilder.ReadMetadata(reader);
+        }
+
+        static WorkflowMetadata ReadMetadata(WorkflowBuilder workflow, Func<AssemblyName, Assembly> assemblyResolver)
+        {
+            using var reader = CreateReader(workflow);
+            return WorkflowBuilder.ReadMetadata(reader, assemblyResolver);
+        }
+
+        static void AssertMatchesTypeDescriptor(WorkflowBuilder workflow)
+        {
+            var expected = TypeDescriptor.GetProperties(workflow.Workflow)
+                .Cast<PropertyDescriptor>()
+                .Select(CreatePropertyMetadata)
+                .Select(FormatProperty)
+                .ToArray();
+            var actual = ReadMetadata(workflow).GetProperties()
+                .Select(FormatProperty)
+                .ToArray();
+            Assert.AreNotEqual(0, expected.Length);
+            CollectionAssert.AreEqual(
+                expected,
+                actual,
+                $"{Environment.NewLine}expected:{Environment.NewLine}{string.Join(Environment.NewLine, expected)}" +
+                $"{Environment.NewLine}actual:{Environment.NewLine}{string.Join(Environment.NewLine, actual)}");
+        }
+
+        [TestMethod]
+        public void GetProperties_PropertyTypeAttributes_MatchesTypeDescriptor()
+        {
+            // Attributes declared on the type of a property are attributes of the property.
+            AssertMatchesTypeDescriptor(CreateMappingWorkflow(
+                new CombinatorBuilder { Combinator = new TypeAttributesCombinator() },
+                nameof(TypeAttributesCombinator.AnnotatedTypeProperty)));
+        }
+
+        [TestMethod]
+        public void GetProperties_MemberAttributes_MatchesTypeDescriptor()
+        {
+            // Editor and converter attributes declared on a member are attributes of the property,
+            // whether their arguments are type names or types.
+            AssertMatchesTypeDescriptor(CreateMappingWorkflow(
+                new CombinatorBuilder { Combinator = new MemberAttributesCombinator() },
+                nameof(MemberAttributesCombinator.TypeEditorProperty),
+                nameof(MemberAttributesCombinator.ComponentEditorProperty),
+                nameof(MemberAttributesCombinator.TypeConverterProperty),
+                nameof(MemberAttributesCombinator.QualifiedNameConverterProperty)));
+        }
+
+        [TestMethod]
+        public void GetProperties_PropertySource_MatchesTypeDescriptor()
+        {
+            // The value of a property source has the attributes of the member it was created from.
+            AssertMatchesTypeDescriptor(CreateMappingWorkflow(
+                new PropertySource<MemberAttributesCombinator, string> { MemberName = nameof(MemberAttributesCombinator.TypeEditorProperty) },
+                nameof(PropertySource<MemberAttributesCombinator, string>.Value)));
+        }
+
+        [TestMethod]
+        public void GetProperties_NonBrowsablePropertyType_MatchesTypeDescriptor()
+        {
+            // A property whose type is not browsable is left out unless its member is browsable.
+            var workflow = CreateMappingWorkflow(
+                new CombinatorBuilder { Combinator = new TypeAttributesCombinator() },
+                nameof(TypeAttributesCombinator.NonBrowsableTypeProperty),
+                nameof(TypeAttributesCombinator.BrowsableMemberProperty));
+            var names = ReadMetadata(workflow).GetProperties()
+                .Select(property => property.Name)
+                .ToArray();
+            CollectionAssert.AreEqual(new[] { nameof(TypeAttributesCombinator.BrowsableMemberProperty) }, names);
+            AssertMatchesTypeDescriptor(workflow);
+        }
+
+        [TestMethod]
+        public void GetEditorTypeName_BaseTypeName_SelectsEditorByBaseType()
+        {
+            // The editor of a property is selected by the full type name of its base type.
+            var workflow = CreateMappingWorkflow(
+                new CombinatorBuilder { Combinator = new MemberAttributesCombinator() },
+                nameof(MemberAttributesCombinator.TypeEditorProperty),
+                nameof(MemberAttributesCombinator.ComponentEditorProperty),
+                nameof(MemberAttributesCombinator.MultipleEditorProperty));
+            var properties = ReadMetadata(workflow).GetProperties().ToDictionary(property => property.Name);
+            var typeEditorProperty = properties[nameof(MemberAttributesCombinator.TypeEditorProperty)];
+            var componentEditorProperty = properties[nameof(MemberAttributesCombinator.ComponentEditorProperty)];
+            var multipleEditorProperty = properties[nameof(MemberAttributesCombinator.MultipleEditorProperty)];
+            Assert.AreEqual(MemberAttributesCombinator.EditorTypeName, typeEditorProperty.GetEditorTypeName(DesignTypes.UITypeEditor));
+            Assert.AreEqual(MemberAttributesCombinator.EditorTypeName, typeEditorProperty.GetEditorTypeName("System.Drawing.Design.UITypeEditor"));
+            Assert.IsNull(typeEditorProperty.GetEditorTypeName(MemberAttributesCombinator.ComponentEditorBaseTypeName));
+            Assert.IsNull(componentEditorProperty.GetEditorTypeName(DesignTypes.UITypeEditor));
+            Assert.AreEqual(
+                MemberAttributesCombinator.EditorTypeName,
+                componentEditorProperty.GetEditorTypeName(MemberAttributesCombinator.ComponentEditorBaseTypeName));
+            Assert.AreEqual(MemberAttributesCombinator.EditorTypeName, multipleEditorProperty.GetEditorTypeName(DesignTypes.UITypeEditor));
+            Assert.AreEqual(
+                MemberAttributesCombinator.ComponentEditorTypeName,
+                multipleEditorProperty.GetEditorTypeName(MemberAttributesCombinator.ComponentEditorBaseTypeName));
         }
 
         [TestMethod]
@@ -259,23 +366,10 @@ namespace Bonsai.Core.Tests
         [TestMethod]
         public void GetProperties_MissingInclude_ThrowsInvalidOperationException()
         {
-            var metadata = ReadMetadataFromText(
-                """
-                <WorkflowBuilder xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="https://bonsai-rx.org/2018/workflow">
-                  <Workflow>
-                    <Nodes>
-                      <Expression xsi:type="ExternalizedMapping">
-                        <Property Name="DueTime" />
-                      </Expression>
-                      <Expression xsi:type="IncludeWorkflow" Path="Bonsai.Core.Tests:Missing.bonsai" />
-                    </Nodes>
-                    <Edges>
-                      <Edge From="0" To="1" Label="Source1" />
-                    </Edges>
-                  </Workflow>
-                </WorkflowBuilder>
-                """,
-                Assembly.Load);
+            var workflow = CreateMappingWorkflow(
+                new IncludeWorkflowBuilder { Path = "Bonsai.Core.Tests:Missing" },
+                nameof(Reactive.Timer.DueTime));
+            var metadata = ReadMetadata(workflow);
             Assert.ThrowsException<InvalidOperationException>(() => metadata.GetProperties());
         }
 
@@ -284,80 +378,47 @@ namespace Bonsai.Core.Tests
         {
             // A missing assembly prevents reading the properties, while the argument range is still
             // available.
-            var metadata = ReadMetadataFromText(
-                """
-                <WorkflowBuilder xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                                 xmlns:missing="clr-namespace:Missing;assembly=Missing.Assembly"
-                                 xmlns="https://bonsai-rx.org/2018/workflow">
-                  <Workflow>
-                    <Nodes>
-                      <Expression xsi:type="ExternalizedMapping">
-                        <Property Name="Value" />
-                      </Expression>
-                      <Expression xsi:type="Combinator">
-                        <Combinator xsi:type="missing:Operator" />
-                      </Expression>
-                    </Nodes>
-                    <Edges>
-                      <Edge From="0" To="1" Label="Source1" />
-                    </Edges>
-                  </Workflow>
-                </WorkflowBuilder>
-                """,
-                assemblyName => assemblyName.Name == "Missing.Assembly" ? null : Assembly.Load(assemblyName));
+            var testAssemblyName = typeof(MemberAttributesCombinator).Assembly.GetName().Name;
+            var workflow = CreateMappingWorkflow(
+                new CombinatorBuilder { Combinator = new MemberAttributesCombinator() },
+                nameof(MemberAttributesCombinator.TypeConverterProperty));
+            var metadata = ReadMetadata(
+                workflow,
+                assemblyName => assemblyName.Name == testAssemblyName ? null : Assembly.Load(assemblyName));
             Assert.AreEqual(Range.Create(0, 0), metadata.ArgumentRange);
             Assert.ThrowsException<FileNotFoundException>(() => metadata.GetProperties());
         }
 
         [TestMethod]
-        public void GetReferencedAssemblies_IncludedWorkflow_ReturnsNamesAsWritten()
+        public void GetReferencedAssemblies_IncludedWorkflowFile_ReturnsDirectReferences()
         {
-            // Assembly names come from element types, type arguments and included workflows, as
-            // written and without resolving any type, while the values set on an include are ignored.
-            var includedPath = Path.Combine(Path.GetTempPath(), $"Bonsai.Core.Tests.{Guid.NewGuid():N}.bonsai");
-            File.WriteAllText(
-                includedPath,
-                """
-                <WorkflowBuilder xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                                 xmlns:included="clr-namespace:Included;assembly=Included.Assembly"
-                                 xmlns="https://bonsai-rx.org/2018/workflow">
-                  <Workflow>
-                    <Nodes>
-                      <Expression xsi:type="Combinator">
-                        <Combinator xsi:type="included:Operator" />
-                      </Expression>
-                    </Nodes>
-                    <Edges />
-                  </Workflow>
-                </WorkflowBuilder>
-                """);
+            // Assembly names come from element types and type arguments as written, and included
+            // workflow files and values set on an include are ignored.
+            var directory = Path.Combine(Path.GetTempPath(), $"Bonsai.Core.Tests.{Guid.NewGuid():N}");
+            Directory.CreateDirectory(directory);
             try
             {
-                var metadata = ReadMetadataFromText(
-                    $"""
-                    <WorkflowBuilder xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                                     xmlns:argument="clr-namespace:Arguments;assembly=Argument.Assembly"
-                                     xmlns:ignored="clr-namespace:Ignored;assembly=Ignored.Assembly"
-                                     xmlns="https://bonsai-rx.org/2018/workflow">
-                      <Workflow>
-                        <Nodes>
-                          <Expression xsi:type="WorkflowProperty" TypeArguments="argument:Value" />
-                          <Expression xsi:type="IncludeWorkflow" Path="{includedPath}">
-                            <Value xsi:type="ignored:Value" />
-                          </Expression>
-                        </Nodes>
-                        <Edges />
-                      </Workflow>
-                    </WorkflowBuilder>
-                    """,
-                    assemblyName => null);
-                CollectionAssert.AreEqual(
-                    new[] { "Bonsai.Core", "Argument.Assembly", "Included.Assembly" },
+                const string PropertyName = nameof(WorkflowProperty<PolymorphicType>.Value);
+                var includedPath = Path.Combine(directory, "Included.bonsai");
+                SaveWorkflow(includedPath, CreateMappingWorkflow(
+                    new CombinatorBuilder { Combinator = new WorkflowProperty<PolymorphicType>() },
+                    PropertyName));
+                var include = new IncludeWorkflowBuilder { Path = includedPath };
+                _ = include.ArgumentRange;
+                TypeDescriptor.GetProperties(include)[PropertyName].SetValue(include, new PolyType());
+
+                var workflow = new WorkflowBuilder();
+                workflow.Workflow.Add(new CombinatorBuilder { Combinator = new WorkflowProperty<XmlNodeType>() });
+                workflow.Workflow.Add(include);
+                var metadata = ReadMetadata(workflow);
+                File.Delete(includedPath);
+                CollectionAssert.AreEquivalent(
+                    new[] { "Bonsai.Core", typeof(XmlNodeType).Assembly.GetName().Name },
                     metadata.GetReferencedAssemblies().Select(assemblyName => assemblyName.Name).ToArray());
             }
             finally
             {
-                File.Delete(includedPath);
+                Directory.Delete(directory, recursive: true);
             }
         }
 
@@ -366,21 +427,50 @@ namespace Bonsai.Core.Tests
         {
             // An assembly containing an included workflow is referenced even when the included
             // workflow uses no type declared in it.
-            var metadata = ReadMetadataFromText(
-                """
-                <WorkflowBuilder xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="https://bonsai-rx.org/2018/workflow">
-                  <Workflow>
-                    <Nodes>
-                      <Expression xsi:type="IncludeWorkflow" Path="Bonsai.Core.Tests:WorkflowMetadata.ArgumentRange.DisabledInput.bonsai" />
-                    </Nodes>
-                    <Edges />
-                  </Workflow>
-                </WorkflowBuilder>
-                """,
-                Assembly.Load);
+            var workflow = new WorkflowBuilder();
+            workflow.Workflow.Add(new IncludeWorkflowBuilder { Path = "Bonsai.Core.Tests:WorkflowMetadata.ArgumentRange.DisabledInput" });
+            var metadata = ReadMetadata(workflow);
             CollectionAssert.AreEqual(
                 new[] { "Bonsai.Core", "Bonsai.Core.Tests" },
                 metadata.GetReferencedAssemblies().Select(assemblyName => assemblyName.Name).ToArray());
+        }
+
+        static void SaveWorkflow(string path, WorkflowBuilder workflow)
+        {
+            using var writer = XmlWriter.Create(path);
+            WorkflowBuilder.Serializer.Serialize(writer, workflow);
+        }
+
+        [TestMethod]
+        public void GetProperties_NestedRelativeInclude_ResolvesAgainstRootDirectory()
+        {
+            // Relative include paths are resolved against the directory of the root workflow at every
+            // nesting level.
+            var rootDirectory = Path.Combine(Path.GetTempPath(), $"Bonsai.Core.Tests.{Guid.NewGuid():N}");
+            var extensionsDirectory = Path.Combine(rootDirectory, "Extensions");
+            Directory.CreateDirectory(extensionsDirectory);
+            try
+            {
+                const string PropertyName = nameof(Reactive.Take.Count);
+                var rootPath = Path.Combine(rootDirectory, "Root.bonsai");
+                SaveWorkflow(rootPath, CreateMappingWorkflow(
+                    new IncludeWorkflowBuilder { Path = Path.Combine("Extensions", "First.bonsai") },
+                    PropertyName));
+                SaveWorkflow(Path.Combine(extensionsDirectory, "First.bonsai"), CreateMappingWorkflow(
+                    new IncludeWorkflowBuilder { Path = Path.Combine("Extensions", "Second.bonsai") },
+                    PropertyName));
+                SaveWorkflow(Path.Combine(extensionsDirectory, "Second.bonsai"), CreateMappingWorkflow(
+                    new CombinatorBuilder { Combinator = new Reactive.Take() },
+                    PropertyName));
+
+                var properties = WorkflowBuilder.ReadMetadata(rootPath).GetProperties();
+                CollectionAssert.AreEqual(new[] { PropertyName }, properties.Select(property => property.Name).ToArray());
+                Assert.AreEqual(typeof(int), properties[0].PropertyType);
+            }
+            finally
+            {
+                Directory.Delete(rootDirectory, recursive: true);
+            }
         }
 
         [TestMethod]

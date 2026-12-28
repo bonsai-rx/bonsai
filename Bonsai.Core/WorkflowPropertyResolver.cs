@@ -10,7 +10,7 @@ using Bonsai.Expressions;
 
 namespace Bonsai
 {
-    class WorkflowPropertyResolver(Func<AssemblyName, Assembly> assemblyResolver)
+    class WorkflowPropertyResolver(Func<AssemblyName, Assembly> assemblyResolver, string baseDirectory)
     {
         const string DisableTypeName = WorkflowMetadataReader.DisableTypeName;
         const string CombinatorTypeName = WorkflowMetadataReader.CombinatorTypeName;
@@ -32,10 +32,10 @@ namespace Bonsai
         static readonly XName MemberNameElementName = DescriptorNamespace + nameof(ExternalizedProperty.MemberName);
         static readonly XName DescriptionElementName = DescriptorNamespace + nameof(ExternalizedProperty.Description);
         static readonly XName CategoryElementName = DescriptorNamespace + nameof(ExternalizedProperty.Category);
-        static readonly string UITypeEditorTypeName = GetFullTypeName(DesignTypes.UITypeEditor);
         static readonly string CustomTypeDescriptorTypeName = typeof(ICustomTypeDescriptor).FullName;
         static readonly string TypeDescriptionProviderAttributeName = typeof(TypeDescriptionProviderAttribute).FullName;
         static readonly string BrowsableAttributeName = typeof(BrowsableAttribute).FullName;
+        static readonly string ReadOnlyAttributeName = typeof(ReadOnlyAttribute).FullName;
         static readonly string DescriptionAttributeName = typeof(DescriptionAttribute).FullName;
         static readonly string CategoryAttributeName = typeof(CategoryAttribute).FullName;
         static readonly string EditorAttributeName = typeof(EditorAttribute).FullName;
@@ -55,12 +55,12 @@ namespace Bonsai
         readonly Dictionary<string, XElement> includedWorkflows = new();
         readonly HashSet<string> includeStack = new();
 
-        public static WorkflowPropertyMetadata[] GetProperties(XElement workflow, Func<AssemblyName, Assembly> assemblyResolver)
+        public static WorkflowPropertyMetadata[] GetProperties(XElement workflow, Func<AssemblyName, Assembly> assemblyResolver, string baseDirectory)
         {
             if (workflow == null)
                 return Array.Empty<WorkflowPropertyMetadata>();
 
-            var resolver = new WorkflowPropertyResolver(assemblyResolver);
+            var resolver = new WorkflowPropertyResolver(assemblyResolver, baseDirectory);
             return resolver.GetWorkflowProperties(workflow).ToArray();
         }
 
@@ -204,21 +204,21 @@ namespace Bonsai
                 return new WorkflowPropertyMetadata(
                     name,
                     propertyType: null,
-                    description ?? string.Empty,
-                    category ?? CategoryAttribute.Default.Category,
-                    editorTypeName: null,
-                    converterTypeName: null);
+                    isReadOnly: false,
+                    AttributeCollection.Empty,
+                    description,
+                    category);
             }
 
-            description ??= GetCommonValue(properties, property => property.Description, string.Empty);
+            description ??= GetCommonValue(properties, property => property.Description, DescriptionAttribute.Default.Description);
             category ??= GetCommonValue(properties, property => property.Category, CategoryAttribute.Default.Category);
             return new WorkflowPropertyMetadata(
                 name,
                 properties[0].PropertyType,
+                properties.Any(property => property.IsReadOnly),
+                GetCommonAttributes(properties),
                 description,
-                category,
-                properties[0].EditorTypeName,
-                properties[0].ConverterTypeName);
+                category);
         }
 
         static string GetCommonValue(
@@ -237,6 +237,29 @@ namespace Bonsai
             }
 
             return value;
+        }
+
+        static AttributeCollection GetCommonAttributes(List<WorkflowPropertyMetadata> properties)
+        {
+            if (properties.Count == 1)
+                return properties[0].Attributes;
+
+            var attributes = properties[0].Attributes
+                .Cast<Attribute>()
+                .Where(attribute => properties.All(property => HasEqualAttribute(property.Attributes, attribute)))
+                .ToArray();
+            return new AttributeCollection(attributes);
+        }
+
+        static bool HasEqualAttribute(AttributeCollection attributes, Attribute attribute)
+        {
+            foreach (Attribute other in attributes)
+            {
+                if (other.TypeId.Equals(attribute.TypeId))
+                    return attribute.Equals(other);
+            }
+
+            return attribute.Equals(attributes[attribute.GetType()]);
         }
 
         TargetProperties GetComponentProperties(XElement element)
@@ -311,7 +334,7 @@ namespace Bonsai
             {
                 if (!includedWorkflows.TryGetValue(path, out XElement workflow))
                 {
-                    using (var stream = WorkflowMetadataReader.OpenWorkflowStream(path, assemblyResolver))
+                    using (var stream = WorkflowMetadataReader.OpenWorkflowStream(path, assemblyResolver, baseDirectory))
                     using (var reader = XmlReader.Create(stream, null, path))
                     {
                         var document = WorkflowMetadataReader.LoadDocument(reader);
@@ -337,15 +360,11 @@ namespace Bonsai
             var valueProperty = operandType != null ? FindProperty(operandType, ValuePropertyName) : null;
             if (valueProperty != null)
             {
-                var typeAttributes = new List<CustomAttributeData>();
-                AddTypeAttributes(typeAttributes, valueProperty.PropertyType);
                 properties.Add(ValuePropertyName, new WorkflowPropertyMetadata(
                     ValuePropertyName,
                     valueProperty.PropertyType,
-                    OperandDescription,
-                    CategoryAttribute.Default.Category,
-                    GetEditorTypeName(typeAttributes),
-                    GetConverterTypeName(typeAttributes)));
+                    isReadOnly: false,
+                    new AttributeCollection(new DescriptionAttribute(OperandDescription))));
             }
 
             return properties;
@@ -371,8 +390,9 @@ namespace Bonsai
             if (memberProperty != null)
                 attributes.AddRange(GetPropertyAttributes(elementType, memberProperty));
 
-            if (IsExternalizable(attributes))
-                properties.Add(ValuePropertyName, CreateProperty(ValuePropertyName, valueProperty.PropertyType, attributes));
+            var property = CreateProperty(ValuePropertyName, valueProperty, attributes);
+            if (IsExternalizable(property))
+                properties.Add(ValuePropertyName, property);
             return properties;
         }
 
@@ -390,9 +410,9 @@ namespace Bonsai
                     if (!visited.Add(property.Name))
                         continue;
 
-                    var attributes = GetPropertyAttributes(type, property);
-                    if (IsExternalizable(attributes))
-                        properties.Add(property.Name, CreateProperty(property.Name, property.PropertyType, attributes));
+                    var metadata = CreateProperty(property.Name, property, GetPropertyAttributes(type, property));
+                    if (IsExternalizable(metadata))
+                        properties.Add(property.Name, metadata);
                 }
 
                 current = current.BaseType;
@@ -460,111 +480,59 @@ namespace Bonsai
             }
         }
 
-        static WorkflowPropertyMetadata CreateProperty(string name, Type propertyType, List<CustomAttributeData> attributes)
+        static WorkflowPropertyMetadata CreateProperty(string name, PropertyInfo property, List<CustomAttributeData> attributes)
         {
-            var description = GetStringArgument(FindAttribute(attributes, DescriptionAttributeName)) ?? string.Empty;
-            var category = GetCategory(FindAttribute(attributes, CategoryAttributeName));
-
             return new WorkflowPropertyMetadata(
                 name,
-                propertyType,
-                description,
-                category,
-                GetEditorTypeName(attributes),
-                GetConverterTypeName(attributes));
+                property.PropertyType,
+                property.GetSetMethod() == null,
+                CreateAttributes(attributes));
         }
 
-        static bool IsExternalizable(List<CustomAttributeData> attributes)
+        static bool IsExternalizable(WorkflowPropertyMetadata property)
         {
-            return GetBooleanArgument(FindAttribute(attributes, BrowsableAttributeName), defaultValue: true) &&
-                   GetBooleanArgument(FindAttribute(attributes, ExternalizableAttributeName), defaultValue: true);
+            var attributes = property.Attributes;
+            return ((BrowsableAttribute)attributes[typeof(BrowsableAttribute)]).Browsable &&
+                   ((ExternalizableAttribute)attributes[typeof(ExternalizableAttribute)]).Externalizable;
         }
 
-        static CustomAttributeData FindAttribute(List<CustomAttributeData> attributes, string attributeTypeName)
+        static AttributeCollection CreateAttributes(List<CustomAttributeData> attributes)
         {
-            CustomAttributeData derivedAttribute = null;
-            for (int i = attributes.Count - 1; i >= 0; i--)
+            var result = AttributeCollection.Empty;
+            foreach (var attribute in attributes)
             {
-                var attributeType = attributes[i].AttributeType;
-                if (attributeType.FullName == attributeTypeName)
-                    return attributes[i];
-                if (derivedAttribute == null && IsSubclassOf(attributeType.BaseType, attributeTypeName))
-                    derivedAttribute = attributes[i];
+                var instance = CreateAttribute(attribute);
+                if (instance != null)
+                    result = AttributeCollection.FromExisting(result, instance);
             }
 
-            return derivedAttribute;
+            return result;
         }
 
-        static string GetEditorTypeName(List<CustomAttributeData> attributes)
+        static Attribute CreateAttribute(CustomAttributeData attribute)
         {
-            for (int i = attributes.Count - 1; i >= 0; i--)
-            {
-                var attribute = attributes[i];
-                if (attribute.AttributeType.FullName != EditorAttributeName || attribute.ConstructorArguments.Count < 2)
-                    continue;
-
-                var baseTypeName = GetTypeName(attribute.ConstructorArguments[1].Value);
-                if (baseTypeName == null || GetFullTypeName(baseTypeName) != UITypeEditorTypeName)
-                    continue;
-
-                return GetTypeName(attribute.ConstructorArguments[0].Value);
-            }
-
-            return null;
-        }
-
-        static string GetConverterTypeName(List<CustomAttributeData> attributes)
-        {
-            for (int i = attributes.Count - 1; i >= 0; i--)
-            {
-                var attribute = attributes[i];
-                if (attribute.AttributeType.FullName != TypeConverterAttributeName)
-                    continue;
-
-                var typeName = attribute.ConstructorArguments.Count > 0
-                    ? GetTypeName(attribute.ConstructorArguments[0].Value)
-                    : null;
-                return string.IsNullOrEmpty(typeName) ? null : typeName;
-            }
-
+            var typeName = attribute.AttributeType.FullName;
+            var arguments = attribute.ConstructorArguments;
+            if (typeName == DescriptionAttributeName)
+                return arguments.Count > 0 ? new DescriptionAttribute((string)arguments[0].Value) : new DescriptionAttribute();
+            if (typeName == CategoryAttributeName)
+                return arguments.Count > 0 ? new CategoryAttribute((string)arguments[0].Value) : new CategoryAttribute();
+            if (typeName == BrowsableAttributeName && arguments.Count > 0)
+                return new BrowsableAttribute((bool)arguments[0].Value);
+            if (typeName == ReadOnlyAttributeName && arguments.Count > 0)
+                return new ReadOnlyAttribute((bool)arguments[0].Value);
+            if (typeName == ExternalizableAttributeName && arguments.Count > 0)
+                return new ExternalizableAttribute((bool)arguments[0].Value);
+            if (typeName == EditorAttributeName && arguments.Count == 2)
+                return new EditorAttribute(GetTypeName(arguments[0].Value), GetTypeName(arguments[1].Value));
+            if (typeName == TypeConverterAttributeName)
+                return arguments.Count > 0 ? new TypeConverterAttribute(GetTypeName(arguments[0].Value)) : new TypeConverterAttribute();
             return null;
         }
 
         static string GetTypeName(object value)
         {
             return value is Type type ? type.AssemblyQualifiedName : value as string;
-        }
-
-        static string GetFullTypeName(string typeName)
-        {
-            return typeName.Split(',')[0].Trim();
-        }
-
-        static string GetStringArgument(CustomAttributeData attribute)
-        {
-            if (attribute == null)
-                return null;
-
-            return attribute.ConstructorArguments.Count > 0
-                ? attribute.ConstructorArguments[0].Value as string ?? string.Empty
-                : string.Empty;
-        }
-
-        static string GetCategory(CustomAttributeData attribute)
-        {
-            if (attribute == null)
-                return CategoryAttribute.Default.Category;
-
-            return attribute.ConstructorArguments.Count > 0 && attribute.ConstructorArguments[0].Value is string category
-                ? new CategoryAttribute(category).Category
-                : new CategoryAttribute().Category;
-        }
-
-        static bool GetBooleanArgument(CustomAttributeData attribute, bool defaultValue)
-        {
-            if (attribute == null || attribute.ConstructorArguments.Count == 0)
-                return defaultValue;
-            return attribute.ConstructorArguments[0].Value is bool value ? value : defaultValue;
         }
 
         static string GetTypeDescriptionProviderDeclaringTypeName(Type type)

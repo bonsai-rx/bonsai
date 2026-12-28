@@ -1,7 +1,9 @@
 ﻿using System;
 using System.IO;
 using System.Linq;
+using System.Xml;
 using Bonsai.Configuration;
+using Bonsai.Expressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Bonsai.Tests;
@@ -23,47 +25,8 @@ public sealed class DependencyInspectorTests
     const string CorePackageId = "Bonsai.Core";
     const string CorePackageVersion = "1.0.0";
 
-    // The workflow contains a single IncludeWorkflow element whose Path names a resource that does
-    // not exist in the Bonsai.Core assembly.
-    const string IncludeWorkflowMarkup =
-        """
-        <?xml version="1.0" encoding="utf-8"?>
-        <WorkflowBuilder Version="2.8.5"
-                         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                         xmlns="https://bonsai-rx.org/2018/workflow">
-          <Workflow>
-            <Nodes>
-              <Expression xsi:type="IncludeWorkflow" Path="Bonsai.Core:DoesNotExist" />
-            </Nodes>
-            <Edges />
-          </Workflow>
-        </WorkflowBuilder>
-        """;
-
-    // The workflow references Bonsai.Core through an operator type, while Bonsai.Core is also always
-    // added as a dependency, so the same assembly is collected twice.
-    const string CoreTypeWorkflowMarkup =
-        """
-        <?xml version="1.0" encoding="utf-8"?>
-        <WorkflowBuilder Version="2.8.5"
-                         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                         xmlns:rx="clr-namespace:Bonsai.Reactive;assembly=Bonsai.Core"
-                         xmlns="https://bonsai-rx.org/2018/workflow">
-          <Workflow>
-            <Nodes>
-              <Expression xsi:type="Combinator">
-                <Combinator xsi:type="rx:Timer" />
-              </Expression>
-            </Nodes>
-            <Edges />
-          </Workflow>
-        </WorkflowBuilder>
-        """;
-
     // The assembly location uses the default Packages\<id>.<version> layout so the package mapping
-    // resolves Bonsai.Core to its package id, using the realistic Bonsai.Core package id. The test
-    // also materializes the real Bonsai.Core.dll at this location so the MetadataLoadContext can load
-    // it when looking for an included workflow.
+    // resolves Bonsai.Core to its package id, using the realistic Bonsai.Core package id.
     static readonly string CorePackageLocation = $@"Packages\{CorePackageId}.{CorePackageVersion}\lib\{CoreAssembly}.dll";
 
     static readonly string CoreConfigurationMarkup =
@@ -82,27 +45,6 @@ public sealed class DependencyInspectorTests
           <LibraryFolders>
           </LibraryFolders>
         </PackageConfiguration>
-        """;
-
-    // The workflow declares the closed generic WorkflowProperty<GenericArgumentMarker>. The open
-    // type lives in Bonsai.Core, while the generic argument GenericArgumentMarker lives in this test
-    // assembly, so the argument assembly is reachable only through the generic type argument.
-    const string WorkflowMarkup =
-        """
-        <?xml version="1.0" encoding="utf-8"?>
-        <WorkflowBuilder Version="2.8.5"
-                         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                         xmlns:test="clr-namespace:Bonsai.Tests;assembly=Bonsai.Tests"
-                         xmlns="https://bonsai-rx.org/2018/workflow">
-          <Workflow>
-            <Nodes>
-              <Expression xsi:type="WorkflowProperty" TypeArguments="test:GenericArgumentMarker">
-                <Value xsi:nil="true" />
-              </Expression>
-            </Nodes>
-            <Edges />
-          </Workflow>
-        </WorkflowBuilder>
         """;
 
     // A configuration file is loaded from disk so that ConfigurationFile is populated through the
@@ -126,31 +68,25 @@ public sealed class DependencyInspectorTests
         </PackageConfiguration>
         """;
 
-    // Writes the workflow and configuration markup to a fresh temporary directory, loads the
-    // configuration through the public Load entry point, and returns the collected package ids. The
-    // optional assemblyLocation materializes a real assembly file at that relative location so the
-    // MetadataLoadContext resolver can load it from disk.
-    static string[] GetWorkflowPackageIds(string workflowFileName, string workflowMarkup, string configurationMarkup, string assemblyLocation = null, string assemblySource = null)
+    static string[] GetWorkflowPackageIds(string configurationMarkup, params ExpressionBuilder[] nodes)
     {
+        var workflow = new WorkflowBuilder();
+        foreach (var node in nodes)
+            workflow.Workflow.Add(node);
+
         var tempDirectory = Path.Combine(Path.GetTempPath(), $"Bonsai.Tests.{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDirectory);
         try
         {
-            var workflowPath = Path.Combine(tempDirectory, workflowFileName);
-            File.WriteAllText(workflowPath, workflowMarkup);
+            var workflowPath = Path.Combine(tempDirectory, "Workflow.bonsai");
+            using (var writer = XmlWriter.Create(workflowPath))
+            {
+                WorkflowBuilder.Serializer.Serialize(writer, workflow);
+            }
 
             var configurationPath = Path.Combine(tempDirectory, "Bonsai.config");
             File.WriteAllText(configurationPath, configurationMarkup);
-
-            if (assemblyLocation != null)
-            {
-                var targetPath = Path.Combine(tempDirectory, assemblyLocation);
-                Directory.CreateDirectory(Path.GetDirectoryName(targetPath));
-                File.Copy(assemblySource, targetPath);
-            }
-
             var configuration = ConfigurationHelper.Load(configurationPath);
-
             var dependencies = DependencyInspector.GetPackageDependencies(new[] { workflowPath }, configuration);
             return dependencies.Select(package => package.Id).ToArray();
         }
@@ -164,7 +100,9 @@ public sealed class DependencyInspectorTests
     // Regression test for https://github.com/bonsai-rx/bonsai/issues/2338
     public void GetPackageDependencies_GenericArgumentInDistinctAssembly_IncludesArgumentPackage()
     {
-        var packageIds = GetWorkflowPackageIds("GenericArgumentDependency.bonsai", WorkflowMarkup, ConfigurationMarkup);
+        var packageIds = GetWorkflowPackageIds(
+            ConfigurationMarkup,
+            new CombinatorBuilder { Combinator = new WorkflowProperty<GenericArgumentMarker>() });
         CollectionAssert.Contains(packageIds, ArgumentPackageId, "the generic argument package should be collected as a dependency");
     }
 
@@ -172,7 +110,9 @@ public sealed class DependencyInspectorTests
     // Regression test for https://github.com/bonsai-rx/bonsai/issues/2336
     public void GetPackageDependencies_AssemblyCollectedTwice_ReturnsPackageOnce()
     {
-        var packageIds = GetWorkflowPackageIds("CoreTypeDependency.bonsai", CoreTypeWorkflowMarkup, CoreConfigurationMarkup);
+        var packageIds = GetWorkflowPackageIds(
+            CoreConfigurationMarkup,
+            new CombinatorBuilder { Combinator = new Reactive.Timer() });
         var distinctCount = packageIds.Distinct(StringComparer.OrdinalIgnoreCase).Count();
 
         Assert.AreEqual(distinctCount, packageIds.Length, "the collected package ids should contain no duplicates");
@@ -180,14 +120,23 @@ public sealed class DependencyInspectorTests
     }
 
     [TestMethod]
-    public void GetPackageDependencies_MissingInclude_ThrowsInvalidOperationException()
+    public void GetPackageDependencies_MissingIncludedWorkflow_ReturnsWorkflowDependencies()
     {
-        // A workflow that cannot run because an included workflow is missing produces no package.
-        Assert.ThrowsException<InvalidOperationException>(() => GetWorkflowPackageIds(
-            "IncludeWorkflowDependency.bonsai",
-            IncludeWorkflowMarkup,
-            CoreConfigurationMarkup,
-            CorePackageLocation,
-            typeof(WorkflowBuilder).Assembly.Location));
+        // A workflow contributes its own dependencies even when its included workflow files cannot be found.
+        var packageIds = GetWorkflowPackageIds(
+            ConfigurationMarkup,
+            new IncludeWorkflowBuilder { Path = Path.Combine("Missing", "Workflow.bonsai") },
+            new CombinatorBuilder { Combinator = new WorkflowProperty<GenericArgumentMarker>() });
+        CollectionAssert.Contains(packageIds, ArgumentPackageId);
+    }
+
+    [TestMethod]
+    public void GetPackageDependencies_EmbeddedInclude_ReturnsContainingPackage()
+    {
+        // The assembly containing an included workflow as an embedded resource is a dependency.
+        var packageIds = GetWorkflowPackageIds(
+            ConfigurationMarkup,
+            new IncludeWorkflowBuilder { Path = $"{ArgumentAssembly}:Included" });
+        CollectionAssert.Contains(packageIds, ArgumentPackageId);
     }
 }

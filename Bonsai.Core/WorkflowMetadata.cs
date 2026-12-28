@@ -17,10 +17,13 @@ namespace Bonsai
         {
             Description = WorkflowMetadataReader.GetDescription(document);
             WorkflowElement = WorkflowMetadataReader.GetWorkflowElement(document);
+            BaseDirectory = WorkflowMetadataReader.GetBaseDirectory(document);
             AssemblyResolver = assemblyResolver;
         }
 
         internal XElement WorkflowElement { get; }
+
+        internal string BaseDirectory { get; }
 
         internal Func<AssemblyName, Assembly> AssemblyResolver { get; }
 
@@ -69,28 +72,22 @@ namespace Bonsai
             {
                 if (WorkflowElement == null)
                     return Array.Empty<WorkflowPropertyMetadata>();
-                properties = WorkflowPropertyResolver.GetProperties(WorkflowElement, AssemblyResolver);
+                properties = WorkflowPropertyResolver.GetProperties(WorkflowElement, AssemblyResolver, BaseDirectory);
             }
 
             return (WorkflowPropertyMetadata[])properties.Clone();
         }
 
         /// <summary>
-        /// Gets the names of the assemblies referenced by the workflow and by every workflow it includes.
+        /// Gets the names of the assemblies referenced by the workflow.
         /// </summary>
         /// <returns>
         /// An array of <see cref="AssemblyName"/> objects containing the names of the referenced
         /// assemblies.
         /// </returns>
-        /// <exception cref="FileNotFoundException">
-        /// An assembly containing an included workflow could not be found.
-        /// </exception>
-        /// <exception cref="InvalidOperationException">
-        /// An included workflow could not be found.
-        /// </exception>
         public AssemblyName[] GetReferencedAssemblies()
         {
-            return WorkflowMetadataReader.GetReferencedAssemblies(WorkflowElement, AssemblyResolver);
+            return WorkflowMetadataReader.GetReferencedAssemblies(WorkflowElement);
         }
 
         /// <summary>

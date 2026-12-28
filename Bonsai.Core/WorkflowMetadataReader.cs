@@ -78,6 +78,13 @@ namespace Bonsai
             return document.Elements().FirstOrDefault(element => element.Name.LocalName == WorkflowElementName);
         }
 
+        internal static string GetBaseDirectory(XElement document)
+        {
+            return Uri.TryCreate(document.BaseUri, UriKind.Absolute, out Uri baseUri) && baseUri.IsFile
+                ? Path.GetDirectoryName(baseUri.LocalPath)
+                : null;
+        }
+
         static int GetInputCount(XElement workflow)
         {
             var descriptorNamespace = workflow.Name.Namespace;
@@ -123,6 +130,11 @@ namespace Bonsai
 
         internal static Stream OpenWorkflowStream(string path, Func<AssemblyName, Assembly> assemblyResolver)
         {
+            return OpenWorkflowStream(path, assemblyResolver, baseDirectory: null);
+        }
+
+        internal static Stream OpenWorkflowStream(string path, Func<AssemblyName, Assembly> assemblyResolver, string baseDirectory)
+        {
             if (IsEmbeddedResourcePath(path))
             {
                 var nameElements = path.Split(new[] { AssemblySeparator }, 2);
@@ -149,6 +161,9 @@ namespace Bonsai
                 return workflowStream;
             }
 
+            if (baseDirectory != null)
+                path = Path.Combine(baseDirectory, path);
+
             try { return File.OpenRead(path); }
             catch (FileNotFoundException ex)
             {
@@ -156,20 +171,19 @@ namespace Bonsai
             }
         }
 
-        internal static AssemblyName[] GetReferencedAssemblies(XElement workflow, Func<AssemblyName, Assembly> assemblyResolver)
+        internal static AssemblyName[] GetReferencedAssemblies(XElement workflow)
         {
             if (workflow == null)
                 return Array.Empty<AssemblyName>();
 
-            var collector = new AssemblyReferenceCollector(assemblyResolver);
+            var collector = new AssemblyReferenceCollector();
             collector.AddWorkflow(workflow);
             return collector.References.ToArray();
         }
 
-        sealed class AssemblyReferenceCollector(Func<AssemblyName, Assembly> assemblyResolver)
+        sealed class AssemblyReferenceCollector
         {
             readonly HashSet<string> assemblyNames = new(StringComparer.OrdinalIgnoreCase);
-            readonly HashSet<string> visitedWorkflows = new();
 
             public List<AssemblyName> References { get; } = new();
 
@@ -217,21 +231,8 @@ namespace Bonsai
 
             void AddIncludedWorkflow(string path)
             {
-                if (string.IsNullOrEmpty(path))
-                    return;
-
-                path = GetWorkflowPath(path);
-                if (IsEmbeddedResourcePath(path))
+                if (!string.IsNullOrEmpty(path) && IsEmbeddedResourcePath(path))
                     AddAssemblyName(path.Substring(0, path.IndexOf(AssemblySeparator)));
-
-                if (!visitedWorkflows.Add(path))
-                    return;
-
-                using var stream = OpenWorkflowStream(path, assemblyResolver);
-                using var reader = XmlReader.Create(stream, null, path);
-                var workflow = GetWorkflowElement(LoadDocument(reader));
-                if (workflow != null)
-                    AddWorkflow(workflow);
             }
 
             void AddAssemblyName(string assemblyName)

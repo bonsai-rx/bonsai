@@ -58,18 +58,17 @@ namespace Bonsai
             }
         }
 
-        static IEnumerable<string> GetWorkflowDependencies(string path, MetadataLoadContext context)
+        static IEnumerable<string> GetWorkflowDependencies(string path)
         {
             try
             {
-                using var reader = XmlReader.Create(path);
-                var metadata = WorkflowBuilder.ReadMetadata(reader, context.LoadFromAssemblyName);
+                var metadata = WorkflowBuilder.ReadMetadata(path);
                 return metadata.GetReferencedAssemblies().Select(assemblyName => assemblyName.Name);
             }
-            catch (Exception ex) when (ex is FileNotFoundException || ex is InvalidOperationException || ex is XmlException)
+            catch (Exception ex) when (ex is IOException or XmlException)
             {
                 throw new InvalidOperationException(
-                    $"The dependencies of the workflow '{Path.GetFileName(path)}' could not be resolved. {ex.Message}",
+                    $"The dependencies of the workflow '{Path.GetFileName(path)}' could not be read. {ex.Message}",
                     ex);
             }
         }
@@ -91,7 +90,6 @@ namespace Bonsai
 
         public static Configuration.PackageReference[] GetPackageDependencies(IEnumerable<string> files, PackageConfiguration configuration)
         {
-            using var context = LoaderResource.CreateMetadataLoadContext(configuration);
             var scriptEnvironment = new ScriptExtensions(configuration, null);
             var assemblyNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { typeof(WorkflowBuilder).Assembly.GetName().Name };
             var visualizerMap = new Lazy<IDictionary<string, Type>>(() => GetVisualizerMap(configuration).Result);
@@ -101,7 +99,7 @@ namespace Bonsai
                 switch (Path.GetExtension(path))
                 {
                     case Constants.BonsaiExtension:
-                        assemblyNames.AddRange(GetWorkflowDependencies(path, context));
+                        assemblyNames.AddRange(GetWorkflowDependencies(path));
                         break;
                     case Constants.LayoutExtension:
                         assemblyNames.AddRange(GetLayoutDependencies(path, visualizerMap.Value).Select(assembly => assembly.GetName().Name));
