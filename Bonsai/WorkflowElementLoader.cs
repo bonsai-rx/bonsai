@@ -107,7 +107,7 @@ namespace Bonsai
                         }
 
                         using var reader = XmlReader.Create(resourceStream);
-                        var metadata = WorkflowBuilder.ReadMetadata(reader);
+                        var metadata = WorkflowMetadata.Read(reader);
                         description = metadata.Description ?? string.Empty;
                     }
                     catch (SystemException ex)

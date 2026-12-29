@@ -36,14 +36,14 @@ namespace Bonsai.Core.Tests
         {
             using var stream = LoadEmbeddedResource(name);
             using var reader = XmlReader.Create(stream);
-            return WorkflowBuilder.ReadMetadata(reader);
+            return WorkflowMetadata.Read(reader);
         }
 
         static WorkflowMetadata ReadMetadata(string name, Func<AssemblyName, Assembly> assemblyResolver)
         {
             using var stream = LoadEmbeddedResource(name);
             using var reader = XmlReader.Create(stream);
-            return WorkflowBuilder.ReadMetadata(reader, assemblyResolver);
+            return WorkflowMetadata.Read(reader, assemblyResolver);
         }
 
         static string FormatProperty(WorkflowPropertyMetadata property)
@@ -109,8 +109,7 @@ namespace Bonsai.Core.Tests
             using (var stream = LoadEmbeddedResource(name))
             using (var reader = XmlReader.Create(stream))
             {
-                reader.MoveToContent();
-                workflowBuilder = (WorkflowBuilder)WorkflowBuilder.Serializer.Deserialize(reader);
+                workflowBuilder = WorkflowBuilder.Load(reader);
             }
 
             if (!TryLoadIncludedWorkflows(workflowBuilder.Workflow, new HashSet<string>()))
@@ -198,7 +197,7 @@ namespace Bonsai.Core.Tests
             var builder = new StringBuilder();
             using (var writer = XmlWriter.Create(builder))
             {
-                WorkflowBuilder.Serializer.Serialize(writer, workflow);
+                workflow.Save(writer);
             }
 
             return XmlReader.Create(new StringReader(builder.ToString()));
@@ -207,13 +206,13 @@ namespace Bonsai.Core.Tests
         static WorkflowMetadata ReadMetadata(WorkflowBuilder workflow)
         {
             using var reader = CreateReader(workflow);
-            return WorkflowBuilder.ReadMetadata(reader);
+            return WorkflowMetadata.Read(reader);
         }
 
         static WorkflowMetadata ReadMetadata(WorkflowBuilder workflow, Func<AssemblyName, Assembly> assemblyResolver)
         {
             using var reader = CreateReader(workflow);
-            return WorkflowBuilder.ReadMetadata(reader, assemblyResolver);
+            return WorkflowMetadata.Read(reader, assemblyResolver);
         }
 
         static void AssertMatchesTypeDescriptor(WorkflowBuilder workflow)
@@ -438,7 +437,7 @@ namespace Bonsai.Core.Tests
         static void SaveWorkflow(string path, WorkflowBuilder workflow)
         {
             using var writer = XmlWriter.Create(path);
-            WorkflowBuilder.Serializer.Serialize(writer, workflow);
+            workflow.Save(writer);
         }
 
         [TestMethod]
@@ -463,7 +462,7 @@ namespace Bonsai.Core.Tests
                     new CombinatorBuilder { Combinator = new Reactive.Take() },
                     PropertyName));
 
-                var properties = WorkflowBuilder.ReadMetadata(rootPath).GetProperties();
+                var properties = WorkflowMetadata.Read(rootPath).GetProperties();
                 CollectionAssert.AreEqual(new[] { PropertyName }, properties.Select(property => property.Name).ToArray());
                 Assert.AreEqual(typeof(int), properties[0].PropertyType);
             }
@@ -473,15 +472,27 @@ namespace Bonsai.Core.Tests
             }
         }
 
+#pragma warning disable CS0618 // Type or member is obsolete
         [TestMethod]
-        public void WorkflowBuilder_ResolverMetadata_ThrowsArgumentException()
+        public void WorkflowBuilder_ObsoleteReadMetadata_DeserializesWorkflow()
         {
-            // Metadata read with an assembly resolver has no workflow markup or extension types, and cannot
-            // be used to create a workflow.
-            var metadata = ReadMetadata(MappingRulesWorkflowName, Assembly.Load);
+            // Metadata read with the obsolete method can be deserialized into a workflow.
+            using var stream = LoadEmbeddedResource(MappingRulesWorkflowName);
+            using var reader = XmlReader.Create(stream);
+            var metadata = WorkflowBuilder.ReadMetadata(reader);
+            Assert.IsNotNull(metadata.WorkflowMarkup);
+            Assert.AreNotEqual(0, new WorkflowBuilder(metadata).Workflow.Count);
+        }
+
+        [TestMethod]
+        public void WorkflowBuilder_MetadataFromRead_ThrowsArgumentException()
+        {
+            // Metadata from Read cannot be deserialized into a workflow.
+            var metadata = ReadMetadata(MappingRulesWorkflowName);
             Assert.IsNull(metadata.WorkflowMarkup);
             Assert.AreEqual(0, metadata.GetExtensionTypes().Length);
             Assert.ThrowsException<ArgumentException>(() => new WorkflowBuilder(metadata));
         }
+#pragma warning restore CS0618 // Type or member is obsolete
     }
 }

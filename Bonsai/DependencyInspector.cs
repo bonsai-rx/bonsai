@@ -62,7 +62,7 @@ namespace Bonsai
         {
             try
             {
-                var metadata = WorkflowBuilder.ReadMetadata(path);
+                var metadata = WorkflowMetadata.Read(path);
                 return metadata.GetReferencedAssemblies().Select(assemblyName => assemblyName.Name);
             }
             catch (Exception ex) when (ex is IOException or XmlException)

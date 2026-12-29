@@ -81,7 +81,7 @@ public sealed class DependencyInspectorTests
             var workflowPath = Path.Combine(tempDirectory, "Workflow.bonsai");
             using (var writer = XmlWriter.Create(workflowPath))
             {
-                WorkflowBuilder.Serializer.Serialize(writer, workflow);
+                workflow.Save(writer);
             }
 
             var configurationPath = Path.Combine(tempDirectory, "Bonsai.config");

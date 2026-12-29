@@ -65,9 +65,10 @@ namespace Bonsai
         /// <paramref name="metadata"/> is <see langword="null"/>.
         /// </exception>
         /// <exception cref="ArgumentException">
-        /// <paramref name="metadata"/> was read with an assembly resolver, which does not support
-        /// deserialization.
+        /// <paramref name="metadata"/> does not support deserialization.
         /// </exception>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        [Obsolete("Use WorkflowBuilder.Load instead.")]
         public WorkflowBuilder(WorkflowMetadata metadata)
             : this()
         {
@@ -97,6 +98,60 @@ namespace Bonsai
         }
 
         /// <summary>
+        /// Loads a workflow from the XML file at the specified URI.
+        /// </summary>
+        /// <param name="inputUri">The URI for the file containing the XML data.</param>
+        /// <returns>
+        /// A <see cref="WorkflowBuilder"/> containing the loaded workflow.
+        /// </returns>
+        /// <exception cref="InvalidOperationException">
+        /// An error occurred while deserializing the workflow.
+        /// </exception>
+        public static WorkflowBuilder Load(string inputUri)
+        {
+            using var reader = XmlReader.Create(inputUri);
+            return Load(reader);
+        }
+
+        /// <summary>
+        /// Loads a workflow from the specified XML reader.
+        /// </summary>
+        /// <param name="reader">The <see cref="XmlReader"/> from which the workflow is loaded.</param>
+        /// <returns>
+        /// A <see cref="WorkflowBuilder"/> containing the loaded workflow.
+        /// </returns>
+        /// <exception cref="ArgumentNullException">
+        /// <paramref name="reader"/> is <see langword="null"/>.
+        /// </exception>
+        /// <exception cref="InvalidOperationException">
+        /// An error occurred while deserializing the workflow.
+        /// </exception>
+        public static WorkflowBuilder Load(XmlReader reader)
+        {
+            if (reader == null)
+                throw new ArgumentNullException(nameof(reader));
+
+            reader.MoveToContent();
+            var serializer = new XmlSerializer(typeof(WorkflowBuilder), reader.NamespaceURI);
+            return (WorkflowBuilder)serializer.Deserialize(reader);
+        }
+
+        /// <summary>
+        /// Saves the workflow to the specified XML writer.
+        /// </summary>
+        /// <param name="writer">The <see cref="XmlWriter"/> to which the workflow is saved.</param>
+        /// <exception cref="ArgumentNullException">
+        /// <paramref name="writer"/> is <see langword="null"/>.
+        /// </exception>
+        public void Save(XmlWriter writer)
+        {
+            if (writer == null)
+                throw new ArgumentNullException(nameof(writer));
+
+            Serializer.Serialize(writer, this);
+        }
+
+        /// <summary>
         /// Reads workflow metadata from the serializable XML workflow representation
         /// at the specified URI.
         /// </summary>
@@ -104,6 +159,8 @@ namespace Bonsai
         /// <returns>
         /// A <see cref="WorkflowMetadata"/> instance containing the retrieved metadata.
         /// </returns>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        [Obsolete("Use WorkflowMetadata.Read to read workflow metadata, or WorkflowBuilder.Load to load a workflow.")]
         public static WorkflowMetadata ReadMetadata(string inputUri)
         {
             using var reader = XmlReader.Create(inputUri);
@@ -114,47 +171,16 @@ namespace Bonsai
         /// <summary>
         /// Reads workflow metadata from the serializable XML workflow representation.
         /// </summary>
-        /// <remarks>
-        /// Reading the metadata loads no assemblies. The types required to deserialize the workflow
-        /// are resolved when <see cref="WorkflowMetadata.WorkflowMarkup"/> or
-        /// <see cref="WorkflowMetadata.GetExtensionTypes"/> is first accessed.
-        /// </remarks>
         /// <param name="reader">The <see cref="XmlReader"/> stream from which the metadata is retrieved.</param>
         /// <returns>
         /// A <see cref="WorkflowMetadata"/> instance containing the retrieved metadata.
         /// </returns>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        [Obsolete("Use WorkflowMetadata.Read to read workflow metadata, or WorkflowBuilder.Load to load a workflow.")]
         public static WorkflowMetadata ReadMetadata(XmlReader reader)
         {
             var document = WorkflowMetadataReader.LoadDocument(reader);
             return new RuntimeWorkflowMetadata(document);
-        }
-
-        /// <summary>
-        /// Reads workflow metadata from the serializable XML workflow representation, resolving
-        /// assemblies with the specified function.
-        /// </summary>
-        /// <remarks>
-        /// Reading the metadata resolves no types. Types are resolved only when the externalized
-        /// properties are requested, and assemblies returned by a metadata load context can be used
-        /// to inspect a workflow without loading its dependencies. The metadata returned by this
-        /// method does not support deserialization, so <see cref="WorkflowMetadata.WorkflowMarkup"/>
-        /// is <see langword="null"/> and <see cref="WorkflowMetadata.GetExtensionTypes"/> returns
-        /// an empty array.
-        /// </remarks>
-        /// <param name="reader">The <see cref="XmlReader"/> stream from which the metadata is retrieved.</param>
-        /// <param name="assemblyResolver">
-        /// A function that returns the assembly with the specified name, or <see langword="null"/>
-        /// if the assembly cannot be found.
-        /// </param>
-        /// <returns>
-        /// A <see cref="WorkflowMetadata"/> instance containing the retrieved metadata.
-        /// </returns>
-        /// <exception cref="ArgumentNullException">
-        /// <paramref name="reader"/> or <paramref name="assemblyResolver"/> is <see langword="null"/>.
-        /// </exception>
-        public static WorkflowMetadata ReadMetadata(XmlReader reader, Func<AssemblyName, Assembly> assemblyResolver)
-        {
-            return WorkflowMetadataReader.ReadMetadata(reader, assemblyResolver);
         }
 
         static RuntimeBinding GetRuntimeBinding(XElement document, HashSet<string> visitedWorkflows)
@@ -209,12 +235,16 @@ namespace Bonsai
             if (metadata is not RuntimeWorkflowMetadata runtimeMetadata)
             {
                 throw new ArgumentException(
-                    "The workflow metadata was read without runtime types and cannot be used to create a workflow.",
+                    "The workflow metadata does not support deserialization. Use WorkflowBuilder.Load to load a workflow.",
                     nameof(metadata));
             }
 
-            Description = metadata.Description;
-            var binding = runtimeMetadata.Binding;
+            Deserialize(metadata.Description, runtimeMetadata.Binding);
+        }
+
+        void Deserialize(string description, RuntimeBinding binding)
+        {
+            Description = description;
             var serializer = binding.Legacy ? GetXmlSerializerLegacy(binding.Types) : GetXmlSerializer(binding.Types);
             using var workflowReader = new StringReader(binding.WorkflowMarkup);
             var descriptor = (ExpressionBuilderGraphDescriptor)serializer.Deserialize(workflowReader);
@@ -226,15 +256,17 @@ namespace Bonsai
             readonly Lazy<RuntimeBinding> binding;
 
             public RuntimeWorkflowMetadata(XElement document)
-                : base(document, ClrNamespace.ResolveAssembly)
+                : base(document, WorkflowMetadataReader.ResolveAssembly)
             {
                 binding = new Lazy<RuntimeBinding>(() => GetRuntimeBinding(document, new HashSet<string>()));
             }
 
             public RuntimeBinding Binding => binding.Value;
 
+            [Obsolete]
             public override string WorkflowMarkup => Binding.WorkflowMarkup;
 
+            [Obsolete]
             public override Type[] GetExtensionTypes()
             {
                 System.Reflection.Assembly.GetExecutingAssembly().GetTypes();
@@ -260,8 +292,8 @@ namespace Bonsai
 
         void IXmlSerializable.ReadXml(XmlReader reader)
         {
-            var metadata = ReadMetadata(reader);
-            DeserializeFromMetadata(metadata);
+            var document = WorkflowMetadataReader.LoadDocument(reader);
+            Deserialize(WorkflowMetadataReader.GetDescription(document), GetRuntimeBinding(document, new HashSet<string>()));
             reader.ReadEndElement();
         }
 
@@ -661,7 +693,7 @@ namespace Bonsai
 
             public Assembly ResolveAssembly(AssemblyName assemblyName)
             {
-                try { return ClrNamespace.ResolveAssembly(assemblyName); }
+                try { return WorkflowMetadataReader.ResolveAssembly(assemblyName); }
                 catch (SystemException ex)
                 {
                     if (ex is IOException || ex is BadImageFormatException)
@@ -943,7 +975,7 @@ namespace Bonsai
             {
                 if (!TypeForwarding.TryGetValue(typeName, out type))
                 {
-                    type = Type.GetType(typeName, ClrNamespace.ResolveAssembly, null, false);
+                    type = Type.GetType(typeName, WorkflowMetadataReader.ResolveAssembly, null, false);
                 }
             }
             catch (IOException) { }
@@ -1537,14 +1569,6 @@ namespace Bonsai
             const string SchemePrefix = "clr-namespace";
             const string AssemblyNameArgument = ";assembly=";
             public static readonly ClrNamespace Default = FromType(typeof(ExpressionBuilder));
-            public static readonly Dictionary<string, string> FrameworkAssemblyNames = new Dictionary<string, string>
-            {
-                { "mscorlib", typeof(int).Assembly.FullName },
-                { "System", typeof(Uri).Assembly.FullName },
-                { "System.Core", typeof(Enumerable).Assembly.FullName },
-                { "System.Drawing", "System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a" }
-            };
-
             public ClrNamespace(string ns, string assemblyName)
             {
                 Namespace = ns;
@@ -1556,20 +1580,11 @@ namespace Bonsai
                 get { return Equals(Default); }
             }
 
-            internal static Assembly ResolveAssembly(AssemblyName assemblyName)
-            {
-                if (FrameworkAssemblyNames.TryGetValue(assemblyName.Name, out string assemblyString))
-                {
-                    return Assembly.Load(assemblyString);
-                }
-                else return Assembly.Load(assemblyName);
-            }
-
             public static ClrNamespace FromType(Type type)
             {
                 var assemblyName = type.Assembly.GetName();
 #if NET462_OR_GREATER
-                if (type.Assembly.GlobalAssemblyCache && !FrameworkAssemblyNames.ContainsKey(assemblyName.Name))
+                if (type.Assembly.GlobalAssemblyCache && !WorkflowMetadataReader.FrameworkAssemblyNames.ContainsKey(assemblyName.Name))
                 {
                     return new ClrNamespace(type.Namespace, assemblyName.FullName);
                 }

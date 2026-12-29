@@ -146,7 +146,7 @@ namespace Bonsai.Editor
                 try
                 {
                     using var reader = XmlReader.Create(fileName);
-                    var metadata = WorkflowBuilder.ReadMetadata(reader);
+                    var metadata = WorkflowMetadata.Read(reader);
                     description = metadata.Description ?? string.Empty;
                 }
                 catch (SystemException) { continue; }

@@ -1,6 +1,8 @@
 ﻿using System;
+using System.ComponentModel;
 using System.IO;
 using System.Reflection;
+using System.Xml;
 using System.Xml.Linq;
 
 namespace Bonsai
@@ -21,6 +23,55 @@ namespace Bonsai
             AssemblyResolver = assemblyResolver;
         }
 
+        /// <summary>
+        /// Reads workflow metadata from the serializable XML workflow representation
+        /// at the specified URI.
+        /// </summary>
+        /// <param name="inputUri">The URI for the file containing the XML data.</param>
+        /// <returns>
+        /// A <see cref="WorkflowMetadata"/> instance containing the retrieved metadata.
+        /// </returns>
+        public static WorkflowMetadata Read(string inputUri)
+        {
+            using var reader = XmlReader.Create(inputUri);
+            return Read(reader);
+        }
+
+        /// <summary>
+        /// Reads workflow metadata from the serializable XML workflow representation.
+        /// </summary>
+        /// <param name="reader">The <see cref="XmlReader"/> stream from which the metadata is retrieved.</param>
+        /// <returns>
+        /// A <see cref="WorkflowMetadata"/> instance containing the retrieved metadata.
+        /// </returns>
+        /// <exception cref="ArgumentNullException">
+        /// <paramref name="reader"/> is <see langword="null"/>.
+        /// </exception>
+        public static WorkflowMetadata Read(XmlReader reader)
+        {
+            return Read(reader, WorkflowMetadataReader.ResolveAssembly);
+        }
+
+        /// <summary>
+        /// Reads workflow metadata from the serializable XML workflow representation, resolving
+        /// assembly references with the specified function.
+        /// </summary>
+        /// <param name="reader">The <see cref="XmlReader"/> stream from which the metadata is retrieved.</param>
+        /// <param name="assemblyResolver">
+        /// A function that returns the assembly with the specified name, or <see langword="null"/>
+        /// if the assembly cannot be found.
+        /// </param>
+        /// <returns>
+        /// A <see cref="WorkflowMetadata"/> instance containing the retrieved metadata.
+        /// </returns>
+        /// <exception cref="ArgumentNullException">
+        /// <paramref name="reader"/> or <paramref name="assemblyResolver"/> is <see langword="null"/>.
+        /// </exception>
+        public static WorkflowMetadata Read(XmlReader reader, Func<AssemblyName, Assembly> assemblyResolver)
+        {
+            return WorkflowMetadataReader.ReadMetadata(reader, assemblyResolver);
+        }
+
         internal XElement WorkflowElement { get; }
 
         internal string BaseDirectory { get; }
@@ -35,6 +86,8 @@ namespace Bonsai
         /// <summary>
         /// Gets the raw XML markup of the workflow.
         /// </summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        [Obsolete("Use WorkflowBuilder.Load to load a workflow.")]
         public virtual string WorkflowMarkup => null;
 
         /// <summary>
@@ -96,6 +149,8 @@ namespace Bonsai
         /// <returns>
         /// An array that contains all the types that are required to deserialize the XML markup.
         /// </returns>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        [Obsolete("Use GetReferencedAssemblies to list the dependencies of a workflow.")]
         public virtual Type[] GetExtensionTypes()
         {
             return Type.EmptyTypes;

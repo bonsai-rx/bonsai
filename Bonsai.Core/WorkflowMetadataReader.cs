@@ -31,6 +31,22 @@ namespace Bonsai
         const char AssemblySeparator = ':';
         const string ResourceSeparator = ".";
         static readonly char[] TypeArgumentSeparators = { '(', ')', ',' };
+        internal static readonly Dictionary<string, string> FrameworkAssemblyNames = new Dictionary<string, string>
+        {
+            { "mscorlib", typeof(int).Assembly.FullName },
+            { "System", typeof(Uri).Assembly.FullName },
+            { "System.Core", typeof(Enumerable).Assembly.FullName },
+            { "System.Drawing", "System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a" }
+        };
+
+        internal static Assembly ResolveAssembly(AssemblyName assemblyName)
+        {
+            if (FrameworkAssemblyNames.TryGetValue(assemblyName.Name, out string assemblyString))
+            {
+                return Assembly.Load(assemblyString);
+            }
+            else return Assembly.Load(assemblyName);
+        }
 
         public static WorkflowMetadata ReadMetadata(XmlReader reader, Func<AssemblyName, Assembly> assemblyResolver)
         {
