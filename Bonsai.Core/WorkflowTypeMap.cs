@@ -228,7 +228,7 @@ namespace Bonsai
         {
             for (int i = 0; i < attributes.Count; i++)
             {
-                if (attributes[i].AttributeType.FullName == attributeTypeName)
+                if (attributes[i].Constructor.DeclaringType.FullName == attributeTypeName)
                     return attributes[i];
             }
 

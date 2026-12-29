@@ -511,7 +511,7 @@ namespace Bonsai
 
         static Attribute CreateAttribute(CustomAttributeData attribute)
         {
-            var typeName = attribute.AttributeType.FullName;
+            var typeName = attribute.Constructor.DeclaringType.FullName;
             var arguments = attribute.ConstructorArguments;
             if (typeName == DescriptionAttributeName)
                 return arguments.Count > 0 ? new DescriptionAttribute((string)arguments[0].Value) : new DescriptionAttribute();
@@ -542,7 +542,7 @@ namespace Bonsai
             {
                 foreach (var attribute in current.GetCustomAttributesData())
                 {
-                    if (attribute.AttributeType.FullName == TypeDescriptionProviderAttributeName)
+                    if (attribute.Constructor.DeclaringType.FullName == TypeDescriptionProviderAttributeName)
                     {
                         return current.IsGenericType
                             ? current.GetGenericTypeDefinition().FullName
