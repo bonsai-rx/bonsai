@@ -18,7 +18,7 @@ namespace Bonsai
         internal WorkflowMetadata(XElement document, Func<AssemblyName, Assembly> assemblyResolver)
         {
             Description = WorkflowMetadataReader.GetDescription(document);
-            WorkflowElement = WorkflowMetadataReader.GetWorkflowElement(document);
+            WorkflowXml = WorkflowMetadataReader.GetWorkflowXml(document);
             BaseDirectory = WorkflowMetadataReader.GetBaseDirectory(document);
             AssemblyResolver = assemblyResolver;
         }
@@ -72,7 +72,7 @@ namespace Bonsai
             return WorkflowMetadataReader.ReadMetadata(reader, assemblyResolver);
         }
 
-        internal XElement WorkflowElement { get; }
+        internal XElement WorkflowXml { get; }
 
         internal string BaseDirectory { get; }
 
@@ -97,7 +97,7 @@ namespace Bonsai
         {
             get
             {
-                argumentRange ??= WorkflowMetadataReader.GetArgumentRange(WorkflowElement);
+                argumentRange ??= WorkflowMetadataReader.GetArgumentRange(WorkflowXml);
                 return argumentRange;
             }
         }
@@ -123,9 +123,10 @@ namespace Bonsai
         {
             if (properties == null)
             {
-                if (WorkflowElement == null)
+                if (WorkflowXml == null)
                     return Array.Empty<WorkflowPropertyMetadata>();
-                properties = WorkflowPropertyResolver.GetProperties(WorkflowElement, AssemblyResolver, BaseDirectory);
+                var context = new WorkflowMetadataContext(AssemblyResolver, BaseDirectory);
+                properties = context.GetWorkflowProperties(WorkflowXml).ToArray();
             }
 
             return (WorkflowPropertyMetadata[])properties.Clone();
@@ -140,7 +141,7 @@ namespace Bonsai
         /// </returns>
         public AssemblyName[] GetReferencedAssemblies()
         {
-            return WorkflowMetadataReader.GetReferencedAssemblies(WorkflowElement);
+            return WorkflowMetadataReader.GetReferencedAssemblies(WorkflowXml);
         }
 
         /// <summary>

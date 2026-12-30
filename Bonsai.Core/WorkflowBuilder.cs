@@ -188,7 +188,7 @@ namespace Bonsai
             var types = new HashSet<Type>();
             var workflowMarkup = string.Empty;
             var legacy = false;
-            var workflow = WorkflowMetadataReader.GetWorkflowElement(document);
+            var workflow = WorkflowMetadataReader.GetWorkflowXml(document);
             if (workflow != null)
             {
                 using var workflowReader = workflow.CreateReader();

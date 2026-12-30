@@ -11,9 +11,6 @@ namespace Bonsai.Core.Tests
 
         public NonBrowsableType NonBrowsableTypeProperty { get; set; }
 
-        [Browsable(true)]
-        public NonBrowsableType BrowsableMemberProperty { get; set; }
-
         public IObservable<TSource> Process<TSource>(IObservable<TSource> source)
         {
             return source;

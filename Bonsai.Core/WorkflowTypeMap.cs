@@ -82,7 +82,7 @@ namespace Bonsai
                 assemblyName.FullName);
         }
 
-        public Type GetElementType(XElement element)
+        public Type ResolveXmlType(XElement element)
         {
             var value = (string)element.Attribute(WorkflowMetadataReader.XsiTypeAttributeName);
             if (value == null)

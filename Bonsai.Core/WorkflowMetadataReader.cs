@@ -89,7 +89,7 @@ namespace Bonsai
                 .FirstOrDefault(element => element.Name.LocalName == DescriptionElementName)?.Value;
         }
 
-        internal static XElement GetWorkflowElement(XElement document)
+        internal static XElement GetWorkflowXml(XElement document)
         {
             return document.Elements().FirstOrDefault(element => element.Name.LocalName == WorkflowElementName);
         }
