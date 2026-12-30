@@ -34,12 +34,12 @@ namespace Bonsai.Core.Tests
 
         static string FormatProperty(WorkflowPropertyMetadata property)
         {
-            return $"{property.Name} : {property.PropertyType?.FullName} | {property.Description} | {property.IsReadOnly}";
+            return $"{property.Name} : {property.PropertyType?.FullName} | {property.Description}";
         }
 
         static string FormatProperty(PropertyDescriptor property)
         {
-            return $"{property.Name} : {property.PropertyType?.FullName} | {property.Description} | {property.IsReadOnly}";
+            return $"{property.Name} : {property.PropertyType?.FullName} | {property.Description}";
         }
 
         static string FormatUnresolvedProperty(string name)
@@ -213,17 +213,6 @@ namespace Bonsai.Core.Tests
         }
 
         [TestMethod]
-        public void GetProperties_ReadOnlyAttribute_MatchesTypeDescriptor()
-        {
-            // A property with a setter is read-only when its member declares it read-only.
-            var workflow = CreateMappingWorkflow(
-                new CombinatorBuilder { Combinator = new MemberAttributesCombinator() },
-                nameof(MemberAttributesCombinator.ReadOnlyProperty));
-            Assert.IsTrue(ReadMetadata(workflow).GetProperties().Single().IsReadOnly);
-            AssertMatchesTypeDescriptor(workflow);
-        }
-
-        [TestMethod]
         public void GetProperties_PropertySource_MatchesTypeDescriptor()
         {
             // The value of a property source has the attributes of the member selected by the source.
@@ -335,29 +324,58 @@ namespace Bonsai.Core.Tests
         public void GetAttributes_OverriddenProperty_InheritsBaseAttributes()
         {
             // An overriding property inherits the attributes declared by the overridden properties,
-            // unless it declares an attribute of the same type.
+            // unless it declares an attribute of the same type that allows a single instance.
             var workflow = CreateMappingWorkflow(
-                new CombinatorBuilder { Combinator = new RangeOverrideCombinator() },
-                nameof(RangeOverrideCombinator.InheritedRangeProperty),
-                nameof(RangeOverrideCombinator.RedeclaredRangeProperty));
+                new CombinatorBuilder { Combinator = new AttributeOverrideCombinator() },
+                nameof(AttributeOverrideCombinator.InheritedRangeProperty),
+                nameof(AttributeOverrideCombinator.RedeclaredRangeProperty));
             var metadata = ReadMetadata(workflow);
             CollectionAssert.AreEqual(
-                new[] { "Bonsai.RangeAttribute(0, 1)", "System.ComponentModel.DescriptionAttribute(The property that inherits its range.)" },
-                GetAttributes(metadata, nameof(RangeOverrideCombinator.InheritedRangeProperty)));
+                new[] { "System.ComponentModel.DescriptionAttribute(The property that inherits its range.)", "Bonsai.RangeAttribute(0, 1)" },
+                GetAttributes(metadata, nameof(AttributeOverrideCombinator.InheritedRangeProperty)));
             CollectionAssert.AreEqual(
                 new[] { "Bonsai.RangeAttribute(0, 10)" },
-                GetAttributes(metadata, nameof(RangeOverrideCombinator.RedeclaredRangeProperty)));
+                GetAttributes(metadata, nameof(AttributeOverrideCombinator.RedeclaredRangeProperty)));
+        }
+
+        [TestMethod]
+        public void GetAttributes_MultipleUseAttribute_IncludesBaseInstances()
+        {
+            // An attribute that allows multiple instances is inherited from the overridden properties
+            // together with the instances declared by the overriding property, most derived first.
+            var workflow = CreateMappingWorkflow(
+                new CombinatorBuilder { Combinator = new AttributeOverrideCombinator() },
+                nameof(AttributeOverrideCombinator.EditorProperty));
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    $"System.ComponentModel.EditorAttribute({AttributeOverrideCombinator.OverrideEditorTypeName}, {AttributeOverrideCombinator.OverrideEditorBaseTypeName})",
+                    $"System.ComponentModel.EditorAttribute({AttributeBaseCombinator.EditorTypeName}, {DesignTypes.UITypeEditor})"
+                },
+                GetAttributes(ReadMetadata(workflow), nameof(AttributeOverrideCombinator.EditorProperty)));
+        }
+
+        [TestMethod]
+        public void GetAttributes_NonInheritedAttribute_ExcludesBaseInstances()
+        {
+            // An attribute that is not inherited is returned for the property that declares it, and not
+            // for an overriding property that does not declare it.
+            const string PropertyName = nameof(AttributeBaseCombinator.NonInheritedProperty);
+            var baseWorkflow = CreateMappingWorkflow(new CombinatorBuilder { Combinator = new AttributeBaseCombinator() }, PropertyName);
+            var overrideWorkflow = CreateMappingWorkflow(new CombinatorBuilder { Combinator = new AttributeOverrideCombinator() }, PropertyName);
+            CollectionAssert.AreEqual(new[] { "Bonsai.Core.Tests.NonInheritedAttribute()" }, GetAttributes(ReadMetadata(baseWorkflow), PropertyName));
+            Assert.AreEqual(0, GetAttributes(ReadMetadata(overrideWorkflow), PropertyName).Length);
         }
 
         [TestMethod]
         public void GetAttributes_TargetsDisagree_ReturnsCommonAttributes()
         {
             // An attribute is returned only when every target declares it with the same arguments.
-            const string PropertyName = nameof(MemberAttributesCombinator.RangeProperty);
-            var equalWorkflow = CreateMappingWorkflow(new CombinatorBuilder { Combinator = new MemberAttributesCombinator() }, PropertyName);
-            AddMappingTarget(equalWorkflow, new CombinatorBuilder { Combinator = new MemberAttributesCombinator() });
-            var differentWorkflow = CreateMappingWorkflow(new CombinatorBuilder { Combinator = new MemberAttributesCombinator() }, PropertyName);
-            AddMappingTarget(differentWorkflow, new CombinatorBuilder { Combinator = new WideRangeCombinator() });
+            const string PropertyName = nameof(AttributeBaseCombinator.RedeclaredRangeProperty);
+            var equalWorkflow = CreateMappingWorkflow(new CombinatorBuilder { Combinator = new AttributeBaseCombinator() }, PropertyName);
+            AddMappingTarget(equalWorkflow, new CombinatorBuilder { Combinator = new AttributeBaseCombinator() });
+            var differentWorkflow = CreateMappingWorkflow(new CombinatorBuilder { Combinator = new AttributeBaseCombinator() }, PropertyName);
+            AddMappingTarget(differentWorkflow, new CombinatorBuilder { Combinator = new AttributeOverrideCombinator() });
             CollectionAssert.AreEqual(new[] { "Bonsai.RangeAttribute(0, 1)" }, GetAttributes(ReadMetadata(equalWorkflow), PropertyName));
             Assert.AreEqual(0, GetAttributes(ReadMetadata(differentWorkflow), PropertyName).Length);
         }

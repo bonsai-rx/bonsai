@@ -5,9 +5,8 @@ namespace Bonsai
 {
     class ExpressionElement(XElement element)
     {
-        static readonly XNamespace DescriptorNamespace = Constants.XmlNamespace;
-        static readonly XName BuilderElementName = DescriptorNamespace + nameof(DisableBuilder.Builder);
-        static readonly XName CombinatorElementName = DescriptorNamespace + nameof(CombinatorBuilder.Combinator);
+        static readonly XName BuilderElementName = XName.Get(nameof(DisableBuilder.Builder), Constants.XmlNamespace);
+        static readonly XName CombinatorElementName = XName.Get(nameof(CombinatorBuilder.Combinator), Constants.XmlNamespace);
 
         public XElement Xml { get; } = element;
 
@@ -18,22 +17,15 @@ namespace Bonsai
 
         public XElement GetWorkflowElement()
         {
-            var workflowElement = Xml;
-            if (IsXmlType(workflowElement, WorkflowMetadataReader.DisableTypeName))
-                workflowElement = workflowElement.Element(BuilderElementName);
-            if (workflowElement != null && IsXmlType(workflowElement, WorkflowMetadataReader.CombinatorTypeName))
+            var workflowElement = IsDisabled ? Xml.Element(BuilderElementName) : Xml;
+            if (workflowElement != null && WorkflowMetadataReader.IsXmlType(workflowElement, Constants.XmlNamespace, WorkflowMetadataReader.CombinatorTypeName))
                 workflowElement = workflowElement.Element(CombinatorElementName);
             return workflowElement;
         }
 
         public bool IsXmlType(string typeName)
         {
-            return IsXmlType(Xml, typeName);
-        }
-
-        static bool IsXmlType(XElement element, string typeName)
-        {
-            return WorkflowMetadataReader.IsXmlType(element, Constants.XmlNamespace, typeName);
+            return WorkflowMetadataReader.IsXmlType(Xml, Constants.XmlNamespace, typeName);
         }
     }
 }

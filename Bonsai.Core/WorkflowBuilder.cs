@@ -269,7 +269,6 @@ namespace Bonsai
             [Obsolete]
             public override Type[] GetExtensionTypes()
             {
-                System.Reflection.Assembly.GetExecutingAssembly().GetTypes();
                 return Binding.Types.ToArray();
             }
         }
@@ -897,60 +896,6 @@ namespace Bonsai
             }
         }
 
-        struct GenericTypeToken
-        {
-            public string Token;
-            public List<Type> TypeArguments;
-        }
-
-        static Type[] ParseTypeArguments(XmlReader reader, string value)
-        {
-            var i = 0;
-            var builder = new StringBuilder(value.Length);
-            var typeArguments = new List<Type>();
-            var stack = new Stack<GenericTypeToken>();
-            bool hasNext;
-            do
-            {
-                hasNext = i < value.Length;
-                var c = hasNext ? value[i++] : ',';
-                switch (c)
-                {
-                    case '(':
-                        GenericTypeToken genericType;
-                        genericType.Token = builder.ToString();
-                        genericType.TypeArguments = typeArguments;
-                        typeArguments = new List<Type>();
-                        stack.Push(genericType);
-                        builder.Clear();
-                        break;
-                    case ',':
-                    case ')':
-                        if (builder.Length > 0)
-                        {
-                            var token = builder.ToString();
-                            var type = LookupType(reader, token);
-                            typeArguments.Add(type);
-                            builder.Clear();
-                        }
-
-                        if (c == ')')
-                        {
-                            var baseType = stack.Pop();
-                            var type = LookupType(reader, baseType.Token, typeArguments.ToArray());
-                            typeArguments = baseType.TypeArguments;
-                            typeArguments.Add(type);
-                        }
-                        break;
-                    default:
-                        builder.Append(c);
-                        break;
-                }
-            }
-            while (hasNext);
-            return typeArguments.ToArray();
-        }
-
         static Type LookupType(XmlReader reader, string name, params Type[] typeArguments)
         {
             name = ResolveTypeName(reader, name, out ClrNamespace clrNamespace);
@@ -1008,7 +953,7 @@ namespace Bonsai
                 Type[] genericArguments = null;
                 if (!string.IsNullOrEmpty(typeArguments))
                 {
-                    genericArguments = ParseTypeArguments(reader, typeArguments);
+                    genericArguments = WorkflowTypeMap.ResolveTypeArguments(typeArguments, reader, LookupType);
                 }
 
                 return LookupType(name, clrNamespace, genericArguments);

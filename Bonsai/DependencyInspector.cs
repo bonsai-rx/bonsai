@@ -91,7 +91,7 @@ namespace Bonsai
         public static Configuration.PackageReference[] GetPackageDependencies(IEnumerable<string> files, PackageConfiguration configuration)
         {
             var scriptEnvironment = new ScriptExtensions(configuration, null);
-            var assemblyNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { typeof(WorkflowBuilder).Assembly.GetName().Name };
+            var assemblyNames = new HashSet<string> { typeof(WorkflowBuilder).Assembly.GetName().Name };
             var visualizerMap = new Lazy<IDictionary<string, Type>>(() => GetVisualizerMap(configuration).Result);
 
             foreach (var path in files)

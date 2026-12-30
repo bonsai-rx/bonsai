@@ -9,11 +9,10 @@ namespace Bonsai
 {
     class ExpressionElementGraph : DirectedGraph<ExpressionElement, ExpressionBuilderArgument>
     {
-        static readonly XNamespace DescriptorNamespace = Constants.XmlNamespace;
-        static readonly XName NodesElementName = DescriptorNamespace + WorkflowMetadataReader.NodesElementName;
-        static readonly XName ExpressionElementName = DescriptorNamespace + WorkflowMetadataReader.ExpressionElementName;
-        static readonly XName EdgesElementName = DescriptorNamespace + nameof(ExpressionBuilderGraphDescriptor.Edges);
-        static readonly XName EdgeElementName = DescriptorNamespace + WorkflowMetadataReader.EdgeElementName;
+        static readonly XName NodesElementName = XName.Get(WorkflowMetadataReader.NodesElementName, Constants.XmlNamespace);
+        static readonly XName ExpressionElementName = XName.Get(WorkflowMetadataReader.ExpressionElementName, Constants.XmlNamespace);
+        static readonly XName EdgesElementName = XName.Get(nameof(ExpressionBuilderGraphDescriptor.Edges), Constants.XmlNamespace);
+        static readonly XName EdgeElementName = XName.Get(WorkflowMetadataReader.EdgeElementName, Constants.XmlNamespace);
 
         public ExpressionElementGraph(XElement workflow)
         {

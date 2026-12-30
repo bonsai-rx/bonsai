@@ -11,8 +11,8 @@ namespace Bonsai
     {
         const string ValuePropertyName = nameof(PropertySource<object, object>.Value);
         const string OperandDescription = "The value of the operand used to process the observable sequence.";
+        static readonly string AttributeUsageAttributeName = typeof(AttributeUsageAttribute).FullName;
         static readonly string BrowsableAttributeName = typeof(BrowsableAttribute).FullName;
-        static readonly string ReadOnlyAttributeName = typeof(ReadOnlyAttribute).FullName;
         static readonly string DescriptionAttributeName = typeof(DescriptionAttribute).FullName;
         static readonly string ExternalizableAttributeName = typeof(ExternalizableAttribute).FullName;
         static readonly string PropertySourceTypeName = typeof(PropertySource<,>).FullName;
@@ -26,8 +26,19 @@ namespace Bonsai
                 name,
                 targetProperties.Count > 0 ? targetProperties[0].PropertyType : null,
                 description ?? GetCommonDescription(targetProperties),
-                targetProperties.Any(property => property.IsReadOnly),
                 GetCommonAttributes(targetProperties));
+        }
+
+        static WorkflowPropertyMetadata CreateProperty(
+            string name,
+            PropertyInfo property,
+            CustomAttributeData[] attributes)
+        {
+            return new WorkflowPropertyMetadata(
+                name,
+                property.PropertyType,
+                GetArgument(attributes, DescriptionAttributeName, string.Empty),
+                attributes);
         }
 
         static string GetCommonDescription(List<WorkflowPropertyMetadata> targetProperties)
@@ -36,18 +47,16 @@ namespace Bonsai
                 return string.Empty;
 
             var description = targetProperties[0].Description;
-            return targetProperties.All(property => property.Description == description) ? description : string.Empty;
+            return targetProperties.Skip(1).All(property => property.Description == description) ? description : string.Empty;
         }
 
         static CustomAttributeData[] GetCommonAttributes(List<WorkflowPropertyMetadata> targetProperties)
         {
             if (targetProperties.Count == 0)
                 return Array.Empty<CustomAttributeData>();
-            if (targetProperties.Count == 1)
-                return targetProperties[0].Attributes;
 
             return targetProperties[0].Attributes
-                .Where(attribute => targetProperties.All(property => property.Attributes.Any(other => AreEqual(attribute, other))))
+                .Where(attribute => targetProperties.Skip(1).All(property => property.Attributes.Any(other => AreEqual(attribute, other))))
                 .ToArray();
         }
 
@@ -97,26 +106,25 @@ namespace Bonsai
             return attribute.Constructor.DeclaringType.FullName;
         }
 
-        internal static Dictionary<string, WorkflowPropertyMetadata> GetOperandProperties(Type operandType)
+        internal static IEnumerable<WorkflowPropertyMetadata> GetOperandProperties(Type operandType)
         {
-            var properties = new Dictionary<string, WorkflowPropertyMetadata>();
+            var properties = new List<WorkflowPropertyMetadata>();
             var valueProperty = operandType != null ? FindProperty(operandType, ValuePropertyName) : null;
             if (valueProperty != null)
             {
-                properties.Add(ValuePropertyName, new WorkflowPropertyMetadata(
+                properties.Add(new WorkflowPropertyMetadata(
                     ValuePropertyName,
                     valueProperty.PropertyType,
                     OperandDescription,
-                    isReadOnly: false,
                     Array.Empty<CustomAttributeData>()));
             }
 
             return properties;
         }
 
-        internal static Dictionary<string, WorkflowPropertyMetadata> GetPropertySourceProperties(Type type, string memberName)
+        internal static IEnumerable<WorkflowPropertyMetadata> GetPropertySourceProperties(Type type, string memberName)
         {
-            var properties = new Dictionary<string, WorkflowPropertyMetadata>();
+            var properties = new List<WorkflowPropertyMetadata>();
             var valueProperty = FindProperty(type, ValuePropertyName);
             var genericType = type;
             while (genericType != null && !(genericType.IsGenericType && genericType.GetGenericTypeDefinition().FullName == PropertySourceTypeName))
@@ -128,21 +136,21 @@ namespace Bonsai
                 return properties;
 
             var declaredAttributes = new List<IList<CustomAttributeData>>();
-            AddPropertyAttributes(declaredAttributes, type, valueProperty);
             var elementType = genericType.GetGenericArguments()[0];
             var memberProperty = !string.IsNullOrEmpty(memberName) ? FindProperty(elementType, memberName) : null;
             if (memberProperty != null)
-                AddPropertyAttributes(declaredAttributes, elementType, memberProperty);
+                AddDeclaredAttributes(declaredAttributes, elementType, memberProperty);
+            AddDeclaredAttributes(declaredAttributes, type, valueProperty);
 
-            var attributes = GetDeclaredAttributes(declaredAttributes);
+            var attributes = GetPropertyAttributes(declaredAttributes);
             if (IsExternalizable(attributes))
-                properties.Add(ValuePropertyName, CreateProperty(ValuePropertyName, valueProperty, attributes));
+                properties.Add(CreateProperty(ValuePropertyName, valueProperty, attributes));
             return properties;
         }
 
-        internal static Dictionary<string, WorkflowPropertyMetadata> GetReflectedProperties(Type type)
+        internal static IEnumerable<WorkflowPropertyMetadata> GetReflectedProperties(Type type)
         {
-            var properties = new Dictionary<string, WorkflowPropertyMetadata>();
+            var properties = new List<WorkflowPropertyMetadata>();
             var visited = new HashSet<string>();
             var current = type;
             while (current != null)
@@ -155,10 +163,10 @@ namespace Bonsai
                         continue;
 
                     var declaredAttributes = new List<IList<CustomAttributeData>>();
-                    AddPropertyAttributes(declaredAttributes, type, property);
-                    var attributes = GetDeclaredAttributes(declaredAttributes);
+                    AddDeclaredAttributes(declaredAttributes, type, property);
+                    var attributes = GetPropertyAttributes(declaredAttributes);
                     if (IsExternalizable(attributes))
-                        properties.Add(property.Name, CreateProperty(property.Name, property, attributes));
+                        properties.Add(CreateProperty(property.Name, property, attributes));
                 }
 
                 current = current.BaseType;
@@ -181,47 +189,74 @@ namespace Bonsai
             return null;
         }
 
-        static void AddPropertyAttributes(
+        static void AddDeclaredAttributes(
             List<IList<CustomAttributeData>> declaredAttributes,
             Type componentType,
             PropertyInfo property)
         {
-            var start = declaredAttributes.Count;
             var current = componentType;
             while (current != null)
             {
                 var declaration = current.GetProperty(property.Name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
                 if (declaration != null)
-                    declaredAttributes.Insert(start, declaration.GetCustomAttributesData());
+                    declaredAttributes.Add(declaration.GetCustomAttributesData());
                 current = current.BaseType;
             }
         }
 
-        static CustomAttributeData[] GetDeclaredAttributes(List<IList<CustomAttributeData>> declaredAttributes)
+        static CustomAttributeData[] GetPropertyAttributes(List<IList<CustomAttributeData>> declaredAttributes)
         {
-            var typeNames = new HashSet<string>();
-            var attributes = new List<CustomAttributeData>();
-            for (int i = declaredAttributes.Count - 1; i >= 0; i--)
+            var attributeTypeNames = new HashSet<string>();
+            var propertyAttributes = new List<CustomAttributeData>();
+            for (int i = 0; i < declaredAttributes.Count; i++)
             {
-                var declared = declaredAttributes[i].Where(attribute => !typeNames.Contains(GetAttributeTypeName(attribute))).ToArray();
-                typeNames.UnionWith(declared.Select(GetAttributeTypeName));
-                attributes.InsertRange(0, declared);
+                var attributes = i == 0
+                    ? declaredAttributes[i]
+                    : declaredAttributes[i].Where(attribute => IsInherited(attribute, attributeTypeNames)).ToArray();
+                attributeTypeNames.UnionWith(attributes.Select(GetAttributeTypeName));
+                propertyAttributes.AddRange(attributes);
             }
 
-            return attributes.ToArray();
+            return propertyAttributes.ToArray();
         }
 
-        static WorkflowPropertyMetadata CreateProperty(
-            string name,
-            PropertyInfo property,
-            CustomAttributeData[] attributes)
+        static bool IsInherited(CustomAttributeData attribute, HashSet<string> attributeTypeNames)
         {
-            return new WorkflowPropertyMetadata(
-                name,
-                property.PropertyType,
-                GetArgument(attributes, DescriptionAttributeName, string.Empty),
-                property.GetSetMethod() == null || GetArgument(attributes, ReadOnlyAttributeName, false),
-                attributes);
+            var attributeUsage = FindAttributeUsage(attribute.Constructor.DeclaringType);
+            return GetNamedArgument(attributeUsage, nameof(AttributeUsageAttribute.Inherited), true) &&
+                   (GetNamedArgument(attributeUsage, nameof(AttributeUsageAttribute.AllowMultiple), false) ||
+                    !attributeTypeNames.Contains(GetAttributeTypeName(attribute)));
+        }
+
+        static CustomAttributeData FindAttributeUsage(Type attributeType)
+        {
+            var current = attributeType;
+            while (current != null)
+            {
+                foreach (var attribute in current.GetCustomAttributesData())
+                {
+                    if (GetAttributeTypeName(attribute) == AttributeUsageAttributeName)
+                        return attribute;
+                }
+
+                current = current.BaseType;
+            }
+
+            return null;
+        }
+
+        static T GetNamedArgument<T>(CustomAttributeData attribute, string memberName, T defaultValue)
+        {
+            if (attribute != null)
+            {
+                foreach (var argument in attribute.NamedArguments)
+                {
+                    if (argument.MemberName == memberName)
+                        return (T)argument.TypedValue.Value;
+                }
+            }
+
+            return defaultValue;
         }
 
         static bool IsExternalizable(CustomAttributeData[] attributes)

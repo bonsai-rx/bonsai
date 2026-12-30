@@ -12,13 +12,11 @@ namespace Bonsai
             string name,
             Type propertyType,
             string description,
-            bool isReadOnly,
             CustomAttributeData[] attributes)
         {
             Name = name;
             PropertyType = propertyType;
             Description = description;
-            IsReadOnly = isReadOnly;
             Attributes = attributes;
         }
 
@@ -39,11 +37,6 @@ namespace Bonsai
         /// Gets the description of the externalized property.
         /// </summary>
         public string Description { get; }
-
-        /// <summary>
-        /// Gets a value indicating whether the externalized property is read-only.
-        /// </summary>
-        public bool IsReadOnly { get; }
 
         /// <summary>
         /// Gets the attributes declared on the properties targeted by the externalized property.

@@ -102,17 +102,17 @@ namespace Bonsai
 
             var genericArguments = string.IsNullOrEmpty(typeArguments)
                 ? Type.EmptyTypes
-                : ParseTypeArguments(element, typeArguments);
+                : ResolveTypeArguments(typeArguments, element, LookupType);
             var type = LookupType(xmlNamespace, name, genericArguments);
             return proxyTypes.TryGetValue(type, out Type proxyType) ? proxyType : type;
         }
 
-        Type[] ParseTypeArguments(XElement element, string value)
+        internal static Type[] ResolveTypeArguments<TState>(string value, TState state, Func<TState, string, Type[], Type> typeResolver)
         {
             var i = 0;
             var builder = new StringBuilder(value.Length);
             var typeArguments = new List<Type>();
-            var stack = new Stack<GenericTypeToken>();
+            var stack = new Stack<GenericTypeFrame>();
             bool hasNext;
             do
             {
@@ -121,7 +121,7 @@ namespace Bonsai
                 switch (c)
                 {
                     case '(':
-                        stack.Push(new GenericTypeToken(builder.ToString(), typeArguments));
+                        stack.Push(new GenericTypeFrame(builder.ToString(), typeArguments));
                         typeArguments = new List<Type>();
                         builder.Clear();
                         break;
@@ -129,15 +129,15 @@ namespace Bonsai
                     case ')':
                         if (builder.Length > 0)
                         {
-                            typeArguments.Add(LookupToken(element, builder.ToString(), Type.EmptyTypes));
+                            typeArguments.Add(typeResolver(state, builder.ToString(), Type.EmptyTypes));
                             builder.Clear();
                         }
 
                         if (c == ')')
                         {
                             var genericType = stack.Pop();
-                            var type = LookupToken(element, genericType.Token, typeArguments.ToArray());
-                            typeArguments = genericType.TypeArguments;
+                            var type = typeResolver(state, genericType.TypeName, typeArguments.ToArray());
+                            typeArguments = genericType.EnclosingArguments;
                             typeArguments.Add(type);
                         }
                         break;
@@ -150,9 +150,9 @@ namespace Bonsai
             return typeArguments.ToArray();
         }
 
-        Type LookupToken(XElement element, string token, Type[] typeArguments)
+        Type LookupType(XElement element, string typeName, Type[] typeArguments)
         {
-            var name = SplitPrefix(token, out string prefix);
+            var name = SplitPrefix(typeName, out string prefix);
             return LookupType(GetNamespace(element, prefix), name, typeArguments);
         }
 
@@ -249,10 +249,10 @@ namespace Bonsai
             return typeName;
         }
 
-        readonly struct GenericTypeToken(string token, List<Type> typeArguments)
+        readonly struct GenericTypeFrame(string typeName, List<Type> enclosingArguments)
         {
-            public readonly string Token = token;
-            public readonly List<Type> TypeArguments = typeArguments;
+            public readonly string TypeName = typeName;
+            public readonly List<Type> EnclosingArguments = enclosingArguments;
         }
     }
 }

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Reflection;
@@ -13,7 +14,7 @@ namespace Bonsai
     public class WorkflowMetadata
     {
         Range<int> argumentRange;
-        WorkflowPropertyMetadata[] properties;
+        List<WorkflowPropertyMetadata> properties;
 
         internal WorkflowMetadata(XElement document, Func<AssemblyName, Assembly> assemblyResolver)
         {
@@ -107,17 +108,16 @@ namespace Bonsai
         /// </summary>
         /// <returns>
         /// An array that contains the externalized properties of the workflow, in the order in which
-        /// they appear when the workflow is loaded.
+        /// their mapping nodes are declared in the workflow.
         /// </returns>
         /// <exception cref="FileNotFoundException">
         /// An assembly required to resolve the externalized properties could not be found.
         /// </exception>
         /// <exception cref="InvalidOperationException">
-        /// An included workflow could not be found or includes itself, a type could not be resolved,
-        /// or the workflow has cyclical dependencies.
+        /// An included workflow could not be found or includes itself, or a type could not be resolved.
         /// </exception>
         /// <exception cref="NotSupportedException">
-        /// The workflow is saved in the legacy descriptor format.
+        /// The workflow is saved in the legacy workflow format.
         /// </exception>
         public WorkflowPropertyMetadata[] GetProperties()
         {
@@ -126,10 +126,10 @@ namespace Bonsai
                 if (WorkflowXml == null)
                     return Array.Empty<WorkflowPropertyMetadata>();
                 var context = new WorkflowMetadataContext(AssemblyResolver, BaseDirectory);
-                properties = context.GetWorkflowProperties(WorkflowXml).ToArray();
+                properties = context.GetWorkflowProperties(WorkflowXml);
             }
 
-            return (WorkflowPropertyMetadata[])properties.Clone();
+            return properties.ToArray();
         }
 
         /// <summary>
