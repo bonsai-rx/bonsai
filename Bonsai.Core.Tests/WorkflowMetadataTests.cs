@@ -18,33 +18,18 @@ namespace Bonsai.Core.Tests
     {
         const string MappingRulesWorkflowName = "WorkflowMetadata.Properties.MappingRules.bonsai";
 
-        static Stream LoadEmbeddedResource(string name)
+        static WorkflowMetadata ReadMetadata(XmlReader reader, Func<AssemblyName, Assembly> assemblyResolver)
         {
-            var qualifierType = typeof(WorkflowMetadataTests);
-            return qualifierType.Assembly.GetManifestResourceStream(qualifierType.Namespace + "." + name);
+            return assemblyResolver != null
+                ? WorkflowMetadata.Read(reader, assemblyResolver)
+                : WorkflowMetadata.Read(reader);
         }
 
-        static IEnumerable<string> GetEmbeddedWorkflowNames()
+        static WorkflowMetadata ReadMetadata(string name, Func<AssemblyName, Assembly> assemblyResolver = null)
         {
-            var prefix = typeof(WorkflowMetadataTests).Namespace + ".";
-            return typeof(WorkflowMetadataTests).Assembly
-                .GetManifestResourceNames()
-                .Where(name => name.StartsWith(prefix) && name.EndsWith(".bonsai"))
-                .Select(name => name.Substring(prefix.Length));
-        }
-
-        static WorkflowMetadata ReadMetadata(string name)
-        {
-            using var stream = LoadEmbeddedResource(name);
+            using var stream = EmbeddedResources.Open(name);
             using var reader = XmlReader.Create(stream);
-            return WorkflowMetadata.Read(reader);
-        }
-
-        static WorkflowMetadata ReadMetadata(string name, Func<AssemblyName, Assembly> assemblyResolver)
-        {
-            using var stream = LoadEmbeddedResource(name);
-            using var reader = XmlReader.Create(stream);
-            return WorkflowMetadata.Read(reader, assemblyResolver);
+            return ReadMetadata(reader, assemblyResolver);
         }
 
         static string FormatProperty(WorkflowPropertyMetadata property)
@@ -99,13 +84,7 @@ namespace Bonsai.Core.Tests
 
         static string[] GetDescriptorProperties(string name)
         {
-            WorkflowBuilder workflowBuilder;
-            using (var stream = LoadEmbeddedResource(name))
-            using (var reader = XmlReader.Create(stream))
-            {
-                workflowBuilder = WorkflowBuilder.Load(reader);
-            }
-
+            var workflowBuilder = EmbeddedResources.LoadWorkflow(name);
             if (!TryLoadIncludedWorkflows(workflowBuilder.Workflow, new HashSet<string>()))
                 return null;
 
@@ -186,7 +165,7 @@ namespace Bonsai.Core.Tests
             return workflow;
         }
 
-        static XmlReader CreateReader(WorkflowBuilder workflow)
+        static WorkflowMetadata ReadMetadata(WorkflowBuilder workflow, Func<AssemblyName, Assembly> assemblyResolver = null)
         {
             var builder = new StringBuilder();
             using (var writer = XmlWriter.Create(builder))
@@ -194,19 +173,9 @@ namespace Bonsai.Core.Tests
                 workflow.Save(writer);
             }
 
-            return XmlReader.Create(new StringReader(builder.ToString()));
-        }
-
-        static WorkflowMetadata ReadMetadata(WorkflowBuilder workflow)
-        {
-            using var reader = CreateReader(workflow);
-            return WorkflowMetadata.Read(reader);
-        }
-
-        static WorkflowMetadata ReadMetadata(WorkflowBuilder workflow, Func<AssemblyName, Assembly> assemblyResolver)
-        {
-            using var reader = CreateReader(workflow);
-            return WorkflowMetadata.Read(reader, assemblyResolver);
+            using var stringReader = new StringReader(builder.ToString());
+            using var reader = XmlReader.Create(stringReader);
+            return ReadMetadata(reader, assemblyResolver);
         }
 
         static void AssertMatchesTypeDescriptor(WorkflowBuilder workflow)
@@ -257,7 +226,7 @@ namespace Bonsai.Core.Tests
         [TestMethod]
         public void GetProperties_PropertySource_MatchesTypeDescriptor()
         {
-            // The value of a property source has the attributes of the member it was created from.
+            // The value of a property source has the attributes of the member selected by the source.
             AssertMatchesTypeDescriptor(CreateMappingWorkflow(
                 new PropertySource<MemberAttributesCombinator, string> { MemberName = nameof(MemberAttributesCombinator.TypeEditorProperty) },
                 nameof(PropertySource<MemberAttributesCombinator, string>.Value)));
@@ -269,7 +238,7 @@ namespace Bonsai.Core.Tests
             // The externalized properties of every embedded workflow match the type descriptor of the
             // loaded workflow, in the same order.
             var comparedWorkflows = new List<string>();
-            foreach (var name in GetEmbeddedWorkflowNames())
+            foreach (var name in EmbeddedResources.GetWorkflowNames())
             {
                 var expected = GetDescriptorProperties(name);
                 if (expected == null)
@@ -365,7 +334,7 @@ namespace Bonsai.Core.Tests
         [TestMethod]
         public void GetAttributes_OverriddenProperty_InheritsBaseAttributes()
         {
-            // An overriding property inherits the attributes declared by the properties it overrides,
+            // An overriding property inherits the attributes declared by the overridden properties,
             // unless it declares an attribute of the same type.
             var workflow = CreateMappingWorkflow(
                 new CombinatorBuilder { Combinator = new RangeOverrideCombinator() },
@@ -442,39 +411,31 @@ namespace Bonsai.Core.Tests
         {
             // Assembly names come from element types and type arguments as written, and included
             // workflow files and values set on an include are ignored.
-            var directory = Path.Combine(Path.GetTempPath(), $"Bonsai.Core.Tests.{Guid.NewGuid():N}");
-            Directory.CreateDirectory(directory);
-            try
-            {
-                const string PropertyName = nameof(WorkflowProperty<PolymorphicType>.Value);
-                var includedPath = Path.Combine(directory, "Included.bonsai");
-                SaveWorkflow(includedPath, CreateMappingWorkflow(
-                    new CombinatorBuilder { Combinator = new WorkflowProperty<PolymorphicType>() },
-                    PropertyName));
-                var include = new IncludeWorkflowBuilder { Path = includedPath };
-                _ = include.ArgumentRange;
-                TypeDescriptor.GetProperties(include)[PropertyName].SetValue(include, new PolyType());
+            using var directory = new TempDirectory();
+            const string PropertyName = nameof(WorkflowProperty<PolymorphicType>.Value);
+            var includedPath = Path.Combine(directory.Path, "Included.bonsai");
+            SaveWorkflow(includedPath, CreateMappingWorkflow(
+                new CombinatorBuilder { Combinator = new WorkflowProperty<PolymorphicType>() },
+                PropertyName));
+            var include = new IncludeWorkflowBuilder { Path = includedPath };
+            _ = include.ArgumentRange;
+            TypeDescriptor.GetProperties(include)[PropertyName].SetValue(include, new PolyType());
 
-                var workflow = new WorkflowBuilder();
-                workflow.Workflow.Add(new CombinatorBuilder { Combinator = new WorkflowProperty<XmlNodeType>() });
-                workflow.Workflow.Add(include);
-                var metadata = ReadMetadata(workflow);
-                File.Delete(includedPath);
-                CollectionAssert.AreEquivalent(
-                    new[] { "Bonsai.Core", typeof(XmlNodeType).Assembly.GetName().Name },
-                    metadata.GetReferencedAssemblies().Select(assemblyName => assemblyName.Name).ToArray());
-            }
-            finally
-            {
-                Directory.Delete(directory, recursive: true);
-            }
+            var workflow = new WorkflowBuilder();
+            workflow.Workflow.Add(new CombinatorBuilder { Combinator = new WorkflowProperty<XmlNodeType>() });
+            workflow.Workflow.Add(include);
+            var metadata = ReadMetadata(workflow);
+            File.Delete(includedPath);
+            CollectionAssert.AreEquivalent(
+                new[] { "Bonsai.Core", typeof(XmlNodeType).Assembly.GetName().Name },
+                metadata.GetReferencedAssemblies().Select(assemblyName => assemblyName.Name).ToArray());
         }
 
         [TestMethod]
         public void GetReferencedAssemblies_EmbeddedInclude_IncludesContainingAssembly()
         {
-            // An assembly containing an included workflow is referenced even when the included
-            // workflow uses no type declared in it.
+            // The assembly that embeds an included workflow is referenced even when the workflow uses
+            // no types from that assembly.
             var workflow = new WorkflowBuilder();
             workflow.Workflow.Add(new IncludeWorkflowBuilder { Path = "Bonsai.Core.Tests:WorkflowMetadata.ArgumentRange.DisabledInput" });
             var metadata = ReadMetadata(workflow);
@@ -494,53 +455,38 @@ namespace Bonsai.Core.Tests
         {
             // Relative include paths are resolved against the directory of the root workflow at every
             // nesting level.
-            var rootDirectory = Path.Combine(Path.GetTempPath(), $"Bonsai.Core.Tests.{Guid.NewGuid():N}");
-            var extensionsDirectory = Path.Combine(rootDirectory, "Extensions");
+            using var rootDirectory = new TempDirectory();
+            var extensionsDirectory = Path.Combine(rootDirectory.Path, "Extensions");
             Directory.CreateDirectory(extensionsDirectory);
-            try
-            {
-                const string PropertyName = nameof(Reactive.Take.Count);
-                var rootPath = Path.Combine(rootDirectory, "Root.bonsai");
-                SaveWorkflow(rootPath, CreateMappingWorkflow(
-                    new IncludeWorkflowBuilder { Path = Path.Combine("Extensions", "First.bonsai") },
-                    PropertyName));
-                SaveWorkflow(Path.Combine(extensionsDirectory, "First.bonsai"), CreateMappingWorkflow(
-                    new IncludeWorkflowBuilder { Path = Path.Combine("Extensions", "Second.bonsai") },
-                    PropertyName));
-                SaveWorkflow(Path.Combine(extensionsDirectory, "Second.bonsai"), CreateMappingWorkflow(
-                    new CombinatorBuilder { Combinator = new Reactive.Take() },
-                    PropertyName));
+            const string PropertyName = nameof(Reactive.Take.Count);
+            var rootPath = Path.Combine(rootDirectory.Path, "Root.bonsai");
+            SaveWorkflow(rootPath, CreateMappingWorkflow(
+                new IncludeWorkflowBuilder { Path = Path.Combine("Extensions", "First.bonsai") },
+                PropertyName));
+            SaveWorkflow(Path.Combine(extensionsDirectory, "First.bonsai"), CreateMappingWorkflow(
+                new IncludeWorkflowBuilder { Path = Path.Combine("Extensions", "Second.bonsai") },
+                PropertyName));
+            SaveWorkflow(Path.Combine(extensionsDirectory, "Second.bonsai"), CreateMappingWorkflow(
+                new CombinatorBuilder { Combinator = new Reactive.Take() },
+                PropertyName));
 
-                var properties = WorkflowMetadata.Read(rootPath).GetProperties();
-                CollectionAssert.AreEqual(new[] { PropertyName }, properties.Select(property => property.Name).ToArray());
-                Assert.AreEqual(typeof(int), properties[0].PropertyType);
-            }
-            finally
-            {
-                Directory.Delete(rootDirectory, recursive: true);
-            }
+            var properties = WorkflowMetadata.Read(rootPath).GetProperties();
+            CollectionAssert.AreEqual(new[] { PropertyName }, properties.Select(property => property.Name).ToArray());
+            Assert.AreEqual(typeof(int), properties[0].PropertyType);
         }
 
         [TestMethod]
         public void GetProperties_SelfIncludingWorkflow_ThrowsInvalidOperationException()
         {
-            // Properties cannot be read when an externalized property targets an include of the
-            // workflow that declares it.
-            var directory = Path.Combine(Path.GetTempPath(), $"Bonsai.Core.Tests.{Guid.NewGuid():N}");
-            Directory.CreateDirectory(directory);
-            try
-            {
-                var path = Path.Combine(directory, "Self.bonsai");
-                SaveWorkflow(path, CreateMappingWorkflow(
-                    new IncludeWorkflowBuilder { Path = "Self.bonsai" },
-                    nameof(Reactive.Take.Count)));
-                var metadata = WorkflowMetadata.Read(path);
-                Assert.ThrowsException<InvalidOperationException>(() => metadata.GetProperties());
-            }
-            finally
-            {
-                Directory.Delete(directory, recursive: true);
-            }
+            // Properties cannot be read when an externalized property targets an include of its own
+            // workflow.
+            using var directory = new TempDirectory();
+            var path = Path.Combine(directory.Path, "Self.bonsai");
+            SaveWorkflow(path, CreateMappingWorkflow(
+                new IncludeWorkflowBuilder { Path = "Self.bonsai" },
+                nameof(Reactive.Take.Count)));
+            var metadata = WorkflowMetadata.Read(path);
+            Assert.ThrowsException<InvalidOperationException>(() => metadata.GetProperties());
         }
 
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -548,7 +494,7 @@ namespace Bonsai.Core.Tests
         public void WorkflowBuilder_ObsoleteReadMetadata_DeserializesWorkflow()
         {
             // Metadata read with the obsolete method can be deserialized into a workflow.
-            using var stream = LoadEmbeddedResource(MappingRulesWorkflowName);
+            using var stream = EmbeddedResources.Open(MappingRulesWorkflowName);
             using var reader = XmlReader.Create(stream);
             var metadata = WorkflowBuilder.ReadMetadata(reader);
             Assert.IsNotNull(metadata.WorkflowMarkup);
@@ -565,5 +511,23 @@ namespace Bonsai.Core.Tests
             Assert.ThrowsException<ArgumentException>(() => new WorkflowBuilder(metadata));
         }
 #pragma warning restore CS0618 // Type or member is obsolete
+
+        sealed class TempDirectory : IDisposable
+        {
+            public TempDirectory()
+            {
+                Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"Bonsai.Core.Tests.{Guid.NewGuid():N}");
+                Directory.CreateDirectory(Path);
+            }
+
+            public string Path { get; }
+
+            public void Dispose()
+            {
+                try { Directory.Delete(Path, recursive: true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
     }
 }

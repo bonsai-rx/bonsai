@@ -14,27 +14,10 @@ namespace Bonsai.Core.Tests
     [TestClass]
     public class IncludeWorkflowTests
     {
-        static Stream LoadEmbeddedResource(string name)
-        {
-            var qualifierType = typeof(IncludeWorkflowTests);
-            var embeddedWorkflowStream = qualifierType.Namespace + "." + name;
-            return qualifierType.Assembly.GetManifestResourceStream(embeddedWorkflowStream);
-        }
-
-        static WorkflowBuilder LoadEmbeddedWorkflow(string name)
-        {
-            using (var workflowStream = LoadEmbeddedResource(name))
-            using (var reader = XmlReader.Create(workflowStream))
-            {
-                reader.MoveToContent();
-                return (WorkflowBuilder)WorkflowBuilder.Serializer.Deserialize(reader);
-            }
-        }
-
         [TestMethod]
         public void Build_NestedIncludeWorkflows_EnsureInnerPropertyIsAssigned()
         {
-            var workflowBuilder = LoadEmbeddedWorkflow("IncludeWorkflow.bonsai");
+            var workflowBuilder = EmbeddedResources.LoadWorkflow("IncludeWorkflow.bonsai");
             var outerIncludeBuilder = (IncludeWorkflowBuilder)workflowBuilder.Workflow.Single().Value;
             var outerProperties = outerIncludeBuilder.PropertiesXml;
             Assert.IsNotNull(outerProperties);
@@ -60,7 +43,7 @@ namespace Bonsai.Core.Tests
         public void SetWorkflowProperty_BeforeBuild_EnsureWorkflowIsLoadedWithInnerPropertyAssigned()
         {
             var propertyValue = 3;
-            var workflowBuilder = LoadEmbeddedWorkflow("IncludeWorkflowOuter.bonsai");
+            var workflowBuilder = EmbeddedResources.LoadWorkflow("IncludeWorkflowOuter.bonsai");
             var outerExternalizedMapping = (ExternalizedMappingBuilder)workflowBuilder.Workflow
                 .Single(node => node.Value is ExternalizedMappingBuilder).Value;
             var outerPropertyName = outerExternalizedMapping.ExternalizedProperties.Single().DisplayName;
@@ -82,18 +65,18 @@ namespace Bonsai.Core.Tests
         [ExpectedException(typeof(WorkflowBuildException))]
         public void Build_SelfIncludingWorkflows_WorkflowBuildException()
         {
-            var workflowBuilder = LoadEmbeddedWorkflow("IncludeWorkflowSelfOuter.bonsai");
+            var workflowBuilder = EmbeddedResources.LoadWorkflow("IncludeWorkflowSelfOuter.bonsai");
             workflowBuilder.Workflow.Build();
         }
 
         [TestMethod]
         public void Build_IncludedWorkflowWithPolymorphicProperties_ReuseTopLevelPrefixes()
         {
-            var workflowBuilder = LoadEmbeddedWorkflow("IncludeWorkflowPolymorphic.bonsai");
+            var workflowBuilder = EmbeddedResources.LoadWorkflow("IncludeWorkflowPolymorphic.bonsai");
             workflowBuilder.Workflow.Build();
 
             using (var sw = new StringWriter())
-            using (var reader = LoadEmbeddedResource("IncludeWorkflowPolymorphic.bonsai"))
+            using (var reader = EmbeddedResources.Open("IncludeWorkflowPolymorphic.bonsai"))
             using (var writer = XmlWriter.Create(sw, new XmlWriterSettings { Indent = true, NamespaceHandling = NamespaceHandling.OmitDuplicates }))
             {
                 WorkflowBuilder.Serializer.Serialize(writer, workflowBuilder);
@@ -110,7 +93,7 @@ namespace Bonsai.Core.Tests
         [TestMethod]
         public void Build_IncludedInnerWorkflowWithArguments_EnsureOutputType()
         {
-            var workflowBuilder = LoadEmbeddedWorkflow("IncludeWorkflowInner.bonsai");
+            var workflowBuilder = EmbeddedResources.LoadWorkflow("IncludeWorkflowInner.bonsai");
             var unitArgument = new UnitBuilder().Build();
             var result = workflowBuilder.Workflow.Build(unitArgument);
             Assert.AreEqual(unitArgument.Type, result.Type);
@@ -119,7 +102,7 @@ namespace Bonsai.Core.Tests
         [TestMethod]
         public void Build_NestedIncludeWorkflowMissing_EnsureStackTrace()
         {
-            var workflowBuilder = LoadEmbeddedWorkflow("IncludeWorkflowMissing.bonsai");
+            var workflowBuilder = EmbeddedResources.LoadWorkflow("IncludeWorkflowMissing.bonsai");
             try { workflowBuilder.Workflow.Build(); }
             catch (WorkflowBuildException ex)
             {
@@ -157,7 +140,7 @@ namespace Bonsai.Core.Tests
         public void Serialize_NonEqualExternalizedProperties_DoNotSerializeProperty()
         {
             var workflowName = "IncludeWorkflow.SharedProperties.NonEqualProperty.bonsai";
-            var workflowBuilder = LoadEmbeddedWorkflow(workflowName);
+            var workflowBuilder = EmbeddedResources.LoadWorkflow(workflowName);
             workflowBuilder.Workflow.Build();
 
             using (var sw = new StringWriter())
@@ -176,7 +159,7 @@ namespace Bonsai.Core.Tests
         [TestMethod]
         public void Deserialize_SharedMixedXElementProperties_EnsureAssignment()
         {
-            var workflowBuilder = LoadEmbeddedWorkflow("IncludeWorkflow.SharedProperties.Mixed.bonsai");
+            var workflowBuilder = EmbeddedResources.LoadWorkflow("IncludeWorkflow.SharedProperties.Mixed.bonsai");
             workflowBuilder.Workflow.Build();
 
             var dueTimeProperty = TypeDescriptor.GetProperties(workflowBuilder.Workflow)["DueTime"];
@@ -187,7 +170,7 @@ namespace Bonsai.Core.Tests
         [TestMethod]
         public void Deserialize_PureMixedXElementProperties_EnsureAssignment()
         {
-            var workflowBuilder = LoadEmbeddedWorkflow("IncludeWorkflow.SharedProperties.Pure.bonsai");
+            var workflowBuilder = EmbeddedResources.LoadWorkflow("IncludeWorkflow.SharedProperties.Pure.bonsai");
             workflowBuilder.Workflow.Build();
 
             var dueTimeProperty = TypeDescriptor.GetProperties(workflowBuilder.Workflow)["DueTime"];

@@ -49,8 +49,8 @@ namespace Bonsai
         /// Gets the attributes declared on the properties targeted by the externalized property.
         /// </summary>
         /// <returns>
-        /// An array of <see cref="CustomAttributeData"/> objects with the attributes that every target
-        /// property declares or inherits with the same arguments.
+        /// An array of <see cref="CustomAttributeData"/> objects with the attributes declared or
+        /// inherited by every target property with the same arguments.
         /// </returns>
         public CustomAttributeData[] GetAttributes()
         {
