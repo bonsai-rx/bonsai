@@ -1,0 +1,256 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using Bonsai.Expressions;
+using System.Xml;
+using System.Xml.Linq;
+using System.Xml.Schema;
+
+namespace Bonsai.Metadata
+{
+    static class WorkflowMetadataReader
+    {
+        internal static readonly XName XsiTypeAttributeName = XName.Get("type", XmlSchema.InstanceNamespace);
+        const string TypeMappingTypeName = nameof(TypeMapping);
+        const string PathAttributeName = nameof(IncludeWorkflowBuilder.Path);
+        const char AssemblySeparator = ':';
+        const string ResourceSeparator = ".";
+        static readonly char[] TypeArgumentSeparators = { '(', ')', ',' };
+        internal static readonly Dictionary<string, string> FrameworkAssemblyNames = new Dictionary<string, string>
+        {
+            { "mscorlib", typeof(int).Assembly.FullName },
+            { "System", typeof(Uri).Assembly.FullName },
+            { "System.Core", typeof(Enumerable).Assembly.FullName },
+            { "System.Drawing", "System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a" }
+        };
+
+        internal static Assembly ResolveAssembly(AssemblyName assemblyName)
+        {
+            if (FrameworkAssemblyNames.TryGetValue(assemblyName.Name, out string assemblyString))
+            {
+                return Assembly.Load(assemblyString);
+            }
+            else return Assembly.Load(assemblyName);
+        }
+
+        public static WorkflowMetadata ReadMetadata(XmlReader reader, Func<AssemblyName, Assembly> assemblyResolver)
+        {
+            if (reader == null)
+                throw new ArgumentNullException(nameof(reader));
+            if (assemblyResolver == null)
+                throw new ArgumentNullException(nameof(assemblyResolver));
+
+            var document = LoadDocument(reader);
+            return new WorkflowMetadata(document, assemblyResolver);
+        }
+
+        internal static XElement LoadDocument(string path, Func<AssemblyName, Assembly> assemblyResolver, string baseDirectory)
+        {
+            using var stream = OpenWorkflowStream(path, assemblyResolver, baseDirectory);
+            using var reader = XmlReader.Create(stream, null, path);
+            return LoadDocument(reader);
+        }
+
+        internal static XElement LoadDocument(XmlReader reader)
+        {
+            reader.MoveToContent();
+            XElement document;
+            using (var documentReader = reader.ReadSubtree())
+            {
+                document = XElement.Load(documentReader, LoadOptions.PreserveWhitespace | LoadOptions.SetBaseUri);
+            }
+
+            if (document.Name.LocalName != Constants.WorkflowBuilderElementName)
+            {
+                throw new XmlException(
+                    $"The element '{document.Name.LocalName}' is not a valid workflow. " +
+                    $"The root element must be '{Constants.WorkflowBuilderElementName}'.");
+            }
+
+            return document;
+        }
+
+        internal static Range<int> GetArgumentRange(XElement workflow)
+        {
+            return Range.Create(0, workflow != null ? GetInputCount(workflow) : 0);
+        }
+
+        internal static string GetDescription(XElement document)
+        {
+            return document.Elements()
+                .FirstOrDefault(element => element.Name.LocalName == Constants.DescriptionElementName)?.Value;
+        }
+
+        internal static XElement GetWorkflowXml(XElement document)
+        {
+            return document.Elements().FirstOrDefault(element => element.Name.LocalName == Constants.WorkflowElementName);
+        }
+
+        internal static string GetBaseDirectory(XElement document)
+        {
+            return Uri.TryCreate(document.BaseUri, UriKind.Absolute, out Uri baseUri) && baseUri.IsFile
+                ? Path.GetDirectoryName(baseUri.LocalPath)
+                : null;
+        }
+
+        static int GetInputCount(XElement workflow)
+        {
+            var workflowNamespace = workflow.Name.Namespace;
+            var nodes = workflow.Element(workflowNamespace + Constants.NodesElementName);
+            if (nodes == null)
+                return 0;
+
+            return nodes
+                .Elements(workflowNamespace + Constants.ExpressionElementName)
+                .Count(node => node.IsXmlType(workflowNamespace.NamespaceName, Constants.WorkflowInputTypeName));
+        }
+
+        internal static bool IsXmlType(this XElement element, string xmlNamespace, string typeName)
+        {
+            var value = (string)element.Attribute(XsiTypeAttributeName);
+            if (value == null)
+                return false;
+
+            var name = WorkflowTypeMap.SplitPrefix(value, out string prefix);
+            if (name != typeName)
+                return false;
+
+            var elementNamespace = string.IsNullOrEmpty(prefix)
+                ? element.GetDefaultNamespace()
+                : element.GetNamespaceOfPrefix(prefix);
+            return elementNamespace != null && elementNamespace.NamespaceName == xmlNamespace;
+        }
+
+        internal static string GetWorkflowPath(string path)
+        {
+            if (Path.GetExtension(path) == string.Empty)
+                return Path.ChangeExtension(path, Constants.BonsaiExtension);
+            return path;
+        }
+
+        internal static bool IsEmbeddedResourcePath(string path)
+        {
+            var separatorIndex = path.IndexOf(AssemblySeparator);
+            return separatorIndex >= 0 && !Path.IsPathRooted(path);
+        }
+
+        internal static Stream OpenWorkflowStream(string path, Func<AssemblyName, Assembly> assemblyResolver)
+        {
+            return OpenWorkflowStream(path, assemblyResolver, baseDirectory: null);
+        }
+
+        internal static Stream OpenWorkflowStream(string path, Func<AssemblyName, Assembly> assemblyResolver, string baseDirectory)
+        {
+            if (IsEmbeddedResourcePath(path))
+            {
+                var nameElements = path.Split(new[] { AssemblySeparator }, 2);
+                if (string.IsNullOrEmpty(nameElements[0]))
+                {
+                    throw new InvalidOperationException(
+                        "The embedded resource path \"" + path +
+                        "\" must be qualified with a valid assembly name.");
+                }
+
+                var assemblyName = new AssemblyName(nameElements[0]);
+                var assembly = assemblyResolver(assemblyName) ?? throw new FileNotFoundException(
+                    $"Could not find assembly '{assemblyName.FullName}'.",
+                    assemblyName.FullName);
+                var resourceName = string.Join(ResourceSeparator, nameElements);
+                var workflowStream = assembly.GetManifestResourceStream(resourceName);
+                if (workflowStream == null)
+                {
+                    throw new InvalidOperationException(
+                        "The specified embedded resource \"" + nameElements[1] +
+                        "\" was not found in assembly \"" + nameElements[0] + "\"");
+                }
+
+                return workflowStream;
+            }
+
+            if (baseDirectory != null)
+                path = Path.Combine(baseDirectory, path);
+
+            try { return File.OpenRead(path); }
+            catch (FileNotFoundException ex)
+            {
+                throw new InvalidOperationException("The specified workflow could not be found.", ex);
+            }
+        }
+
+        internal static AssemblyName[] GetReferencedAssemblies(XElement workflow)
+        {
+            if (workflow == null)
+                return Array.Empty<AssemblyName>();
+
+            var collector = new AssemblyReferenceCollector();
+            collector.AddWorkflow(workflow);
+            return collector.GetReferencedAssemblies();
+        }
+
+        sealed class AssemblyReferenceCollector
+        {
+            readonly HashSet<string> assemblyNames = new(StringComparer.OrdinalIgnoreCase);
+
+            public void AddWorkflow(XElement workflow)
+            {
+                AddElement(workflow, workflow.Name.Namespace);
+            }
+
+            public AssemblyName[] GetReferencedAssemblies()
+            {
+                return assemblyNames.Select(assemblyName => new AssemblyName(assemblyName)).ToArray();
+            }
+
+            void AddElement(XElement element, XNamespace workflowNamespace)
+            {
+                var typeName = (string)element.Attribute(XsiTypeAttributeName);
+                if (typeName != null && (element.Name.Namespace == workflowNamespace || typeName == TypeMappingTypeName))
+                {
+                    AddTypeReference(element, typeName, workflowNamespace);
+                    var typeArguments = (string)element.Attribute(Constants.TypeArgumentsAttributeName);
+                    if (!string.IsNullOrEmpty(typeArguments))
+                    {
+                        foreach (var typeArgument in typeArguments.Split(TypeArgumentSeparators, StringSplitOptions.RemoveEmptyEntries))
+                            AddTypeReference(element, typeArgument, workflowNamespace);
+                    }
+
+                    if (element.IsXmlType(workflowNamespace.NamespaceName, Constants.IncludeWorkflowTypeName))
+                    {
+                        AddIncludePath((string)element.Attribute(PathAttributeName));
+                        return;
+                    }
+                }
+
+                foreach (var child in element.Elements())
+                    AddElement(child, workflowNamespace);
+            }
+
+            void AddTypeReference(XElement element, string typeName, XNamespace workflowNamespace)
+            {
+                WorkflowTypeMap.SplitPrefix(typeName, out string prefix);
+                var xmlNamespace = WorkflowTypeMap.GetNamespace(element, prefix);
+                if (xmlNamespace == workflowNamespace.NamespaceName)
+                    AddAssemblyName(WorkflowTypeMap.CoreAssemblyName);
+                else
+                {
+                    WorkflowTypeMap.ParseClrNamespace(xmlNamespace, out _, out string assemblyName);
+                    AddAssemblyName(assemblyName);
+                }
+            }
+
+            void AddIncludePath(string path)
+            {
+                if (!string.IsNullOrEmpty(path) && IsEmbeddedResourcePath(path))
+                    AddAssemblyName(path.Substring(0, path.IndexOf(AssemblySeparator)));
+            }
+
+            void AddAssemblyName(string assemblyName)
+            {
+                if (!string.IsNullOrEmpty(assemblyName))
+                    assemblyNames.Add(assemblyName);
+            }
+        }
+    }
+}

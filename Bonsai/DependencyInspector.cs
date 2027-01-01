@@ -12,19 +12,11 @@ using System.Reactive.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using System.Xml;
-using System.Xml.Schema;
 
 namespace Bonsai
 {
     sealed class DependencyInspector : MarshalByRefObject
     {
-        const string WorkflowElementName = "Workflow";
-        const string ExpressionElementName = "Expression";
-        const string IncludeWorkflowTypeName = "IncludeWorkflow";
-        const string PathAttributeName = "Path";
-        const string TypeAttributeName = "type";
-        const char AssemblySeparator = ':';
-
         static async Task<IDictionary<string, Type>> GetVisualizerMap(PackageConfiguration configuration)
         {
             return await TypeVisualizerLoader
@@ -66,36 +58,19 @@ namespace Bonsai
             }
         }
 
-        static IEnumerable<Assembly> GetWorkflowDependencies(string path, MetadataLoadContext context)
+        static IEnumerable<string> GetWorkflowDependencies(string path)
         {
-            var metadata = WorkflowBuilder.ReadMetadata(path);
-            using (var markupReader = new StringReader(metadata.WorkflowMarkup))
-            using (var reader = XmlReader.Create(markupReader))
+            try
             {
-                reader.ReadToFollowing(WorkflowElementName);
-                using var workflowReader = reader.ReadSubtree();
-                while (workflowReader.ReadToFollowing(ExpressionElementName))
-                {
-                    if (!workflowReader.HasAttributes) continue;
-                    if (workflowReader.GetAttribute(TypeAttributeName, XmlSchema.InstanceNamespace) == IncludeWorkflowTypeName)
-                    {
-                        var includePath = workflowReader.GetAttribute(PathAttributeName);
-                        var separatorIndex = includePath != null ? includePath.IndexOf(AssemblySeparator) : -1;
-                        if (separatorIndex >= 0 && !Path.IsPathRooted(includePath))
-                        {
-                            var assemblyName = includePath.Split(new[] { AssemblySeparator }, 2)[0];
-                            if (!string.IsNullOrEmpty(assemblyName))
-                            {
-                                var assembly = context.LoadFromAssemblyName(assemblyName);
-                                yield return assembly;
-                            }
-                        }
-                    }
-                }
+                var metadata = WorkflowMetadata.Read(path);
+                return metadata.GetReferencedAssemblies().Select(assemblyName => assemblyName.Name);
             }
-
-            foreach (var assembly in metadata.GetExtensionTypes().SelectMany(GetTypeDependencies))
-                yield return assembly;
+            catch (Exception ex) when (ex is IOException or XmlException)
+            {
+                throw new InvalidOperationException(
+                    $"The dependencies of the workflow '{Path.GetFileName(path)}' could not be read. {ex.Message}",
+                    ex);
+            }
         }
 
         static IEnumerable<Assembly> GetLayoutDependencies(string path, IDictionary<string, Type> visualizerMap)
@@ -115,9 +90,8 @@ namespace Bonsai
 
         public static Configuration.PackageReference[] GetPackageDependencies(IEnumerable<string> files, PackageConfiguration configuration)
         {
-            using var context = LoaderResource.CreateMetadataLoadContext(configuration);
             var scriptEnvironment = new ScriptExtensions(configuration, null);
-            var assemblies = new HashSet<Assembly> { typeof(WorkflowBuilder).Assembly };
+            var assemblyNames = new HashSet<string> { typeof(WorkflowBuilder).Assembly.GetName().Name };
             var visualizerMap = new Lazy<IDictionary<string, Type>>(() => GetVisualizerMap(configuration).Result);
 
             foreach (var path in files)
@@ -125,17 +99,17 @@ namespace Bonsai
                 switch (Path.GetExtension(path))
                 {
                     case Constants.BonsaiExtension:
-                        assemblies.AddRange(GetWorkflowDependencies(path, context));
+                        assemblyNames.AddRange(GetWorkflowDependencies(path));
                         break;
                     case Constants.LayoutExtension:
-                        assemblies.AddRange(GetLayoutDependencies(path, visualizerMap.Value));
+                        assemblyNames.AddRange(GetLayoutDependencies(path, visualizerMap.Value).Select(assembly => assembly.GetName().Name));
                         break;
                 }
             }
 
             var packageMap = configuration.GetPackageReferenceMap();
-            var dependencies = assemblies.Select(assembly =>
-                configuration.GetAssemblyPackageReference(assembly.GetName().Name, packageMap))
+            var dependencies = assemblyNames.Select(assemblyName =>
+                configuration.GetAssemblyPackageReference(assemblyName, packageMap))
                 .Where(package => package != null);
 
             var scriptProjectMetadata = scriptEnvironment.LoadProjectMetadata();

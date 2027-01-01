@@ -12,7 +12,7 @@ namespace Bonsai.Expressions
     /// used as input to an encapsulated workflow.
     /// </summary>
     [WorkflowElementCategory(ElementCategory.Source)]
-    [XmlType("WorkflowInput", Namespace = Constants.XmlNamespace)]
+    [XmlType(Constants.WorkflowInputTypeName, Namespace = Constants.XmlNamespace)]
     [Description("Represents an input sequence inside a nested workflow.")]
     public class WorkflowInputBuilder : ZeroArgumentExpressionBuilder, INamedElement
     {
@@ -67,7 +67,7 @@ namespace Bonsai.Expressions
     /// The type of the elements in the generated observable sequence.
     /// </typeparam>
     [WorkflowElementIcon(nameof(WorkflowInputBuilder))]
-    [XmlType("WorkflowInput", Namespace = Constants.XmlNamespace)]
+    [XmlType(Constants.WorkflowInputTypeName, Namespace = Constants.XmlNamespace)]
     public class WorkflowInputBuilder<TSource> : WorkflowInputBuilder
     {
         /// <inheritdoc/>

@@ -25,7 +25,7 @@ namespace Bonsai.Core.Tests
             var builder = new StringBuilder();
             using (var writer = XmlWriter.Create(builder, new XmlWriterSettings { Indent = true }))
             {
-                WorkflowBuilder.Serializer.Serialize(writer, workflow);
+                workflow.Save(writer);
             }
             return builder.ToString();
         }
@@ -35,8 +35,7 @@ namespace Bonsai.Core.Tests
             using (var stringReader = new StringReader(xml))
             using (var reader = XmlReader.Create(stringReader))
             {
-                reader.MoveToContent();
-                return (WorkflowBuilder)WorkflowBuilder.Serializer.Deserialize(reader);
+                return WorkflowBuilder.Load(reader);
             }
         }
 

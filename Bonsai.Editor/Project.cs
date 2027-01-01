@@ -145,13 +145,9 @@ namespace Bonsai.Editor
                 var description = string.Empty;
                 try
                 {
-                    using var reader = XmlReader.Create(fileName, new XmlReaderSettings { IgnoreWhitespace = true });
-                    reader.ReadStartElement(typeof(WorkflowBuilder).Name);
-                    if (reader.Name == nameof(WorkflowBuilder.Description))
-                    {
-                        reader.ReadStartElement();
-                        description = reader.Value;
-                    }
+                    using var reader = XmlReader.Create(fileName);
+                    var metadata = WorkflowMetadata.Read(reader);
+                    description = metadata.Description ?? string.Empty;
                 }
                 catch (SystemException) { continue; }
 

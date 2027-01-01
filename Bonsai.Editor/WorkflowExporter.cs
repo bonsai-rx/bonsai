@@ -27,14 +27,13 @@ namespace Bonsai.Editor
                 throw new ArgumentException("No output image file is specified.", nameof(imageFileName));
             }
 
-            var workflowMetadata = WorkflowBuilder.ReadMetadata(fileName);
-            var extensionTypes = workflowMetadata.GetExtensionTypes();
-            if (extensionTypes.Any(type => type.IsSubclassOf(typeof(UnknownTypeBuilder))))
+            var workflowBuilder = WorkflowBuilder.Load(fileName);
+            if (workflowBuilder.Workflow.Descendants().Any(builder =>
+                    ExpressionBuilder.GetWorkflowElement(builder) is UnknownTypeBuilder))
             {
                 throw new InvalidOperationException(Resources.ExportWorkflowWithUnknownTypes_Error);
             }
 
-            var workflowBuilder = new WorkflowBuilder(workflowMetadata);
             var iconRenderer = new SvgRendererFactory();
             var extension = Path.GetExtension(imageFileName);
             if (extension == ".svg")

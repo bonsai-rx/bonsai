@@ -6,10 +6,12 @@ using Bonsai.Dag;
 using System.Xml.Serialization;
 using System.IO;
 using Bonsai.Expressions;
+using Bonsai.Metadata;
 using System.Reactive.Linq;
 using System.Reflection;
 using System.Xml.Schema;
 using System.Xml;
+using System.Xml.Linq;
 using System.Diagnostics;
 using System.Reflection.Emit;
 using Bonsai.Properties;
@@ -29,11 +31,7 @@ namespace Bonsai
         readonly ExpressionBuilderGraph workflow;
         const string DynamicAssemblyPrefix = "@Dynamic";
         const string VersionAttributeName = "Version";
-        const string IncludeWorkflowTypeName = "IncludeWorkflow";
-        const string TypeArgumentsAttributeName = "TypeArguments";
         const string ExtensionTypeNodeName = "ExtensionTypes";
-        const string DescriptionElementName = "Description";
-        const string WorkflowNodeName = "Workflow";
         const string TypeNodeName = "Type";
 
         /// <summary>
@@ -63,6 +61,14 @@ namespace Bonsai
         /// <param name="metadata">
         /// The <see cref="WorkflowMetadata"/> instance representing the retrieved metadata.
         /// </param>
+        /// <exception cref="ArgumentNullException">
+        /// <paramref name="metadata"/> is <see langword="null"/>.
+        /// </exception>
+        /// <exception cref="ArgumentException">
+        /// <paramref name="metadata"/> does not support deserialization.
+        /// </exception>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        [Obsolete("Use WorkflowBuilder.Load instead.")]
         public WorkflowBuilder(WorkflowMetadata metadata)
             : this()
         {
@@ -92,6 +98,60 @@ namespace Bonsai
         }
 
         /// <summary>
+        /// Loads a workflow from the XML file at the specified URI.
+        /// </summary>
+        /// <param name="inputUri">The URI for the file containing the XML data.</param>
+        /// <returns>
+        /// A <see cref="WorkflowBuilder"/> containing the loaded workflow.
+        /// </returns>
+        /// <exception cref="InvalidOperationException">
+        /// An error occurred while deserializing the workflow.
+        /// </exception>
+        public static WorkflowBuilder Load(string inputUri)
+        {
+            using var reader = XmlReader.Create(inputUri);
+            return Load(reader);
+        }
+
+        /// <summary>
+        /// Loads a workflow from the specified XML reader.
+        /// </summary>
+        /// <param name="reader">The <see cref="XmlReader"/> from which the workflow is loaded.</param>
+        /// <returns>
+        /// A <see cref="WorkflowBuilder"/> containing the loaded workflow.
+        /// </returns>
+        /// <exception cref="ArgumentNullException">
+        /// <paramref name="reader"/> is <see langword="null"/>.
+        /// </exception>
+        /// <exception cref="InvalidOperationException">
+        /// An error occurred while deserializing the workflow.
+        /// </exception>
+        public static WorkflowBuilder Load(XmlReader reader)
+        {
+            if (reader == null)
+                throw new ArgumentNullException(nameof(reader));
+
+            reader.MoveToContent();
+            var serializer = new XmlSerializer(typeof(WorkflowBuilder), reader.NamespaceURI);
+            return (WorkflowBuilder)serializer.Deserialize(reader);
+        }
+
+        /// <summary>
+        /// Saves the workflow to the specified XML writer.
+        /// </summary>
+        /// <param name="writer">The <see cref="XmlWriter"/> to which the workflow is saved.</param>
+        /// <exception cref="ArgumentNullException">
+        /// <paramref name="writer"/> is <see langword="null"/>.
+        /// </exception>
+        public void Save(XmlWriter writer)
+        {
+            if (writer == null)
+                throw new ArgumentNullException(nameof(writer));
+
+            Serializer.Serialize(writer, this);
+        }
+
+        /// <summary>
         /// Reads workflow metadata from the serializable XML workflow representation
         /// at the specified URI.
         /// </summary>
@@ -99,6 +159,8 @@ namespace Bonsai
         /// <returns>
         /// A <see cref="WorkflowMetadata"/> instance containing the retrieved metadata.
         /// </returns>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        [Obsolete("Use WorkflowMetadata.Read to read workflow metadata, or WorkflowBuilder.Load to load a workflow.")]
         public static WorkflowMetadata ReadMetadata(string inputUri)
         {
             using var reader = XmlReader.Create(inputUri);
@@ -113,77 +175,111 @@ namespace Bonsai
         /// <returns>
         /// A <see cref="WorkflowMetadata"/> instance containing the retrieved metadata.
         /// </returns>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        [Obsolete("Use WorkflowMetadata.Read to read workflow metadata, or WorkflowBuilder.Load to load a workflow.")]
         public static WorkflowMetadata ReadMetadata(XmlReader reader)
         {
-            var visitedWorkflows = new HashSet<string>();
-            return ReadMetadata(reader, visitedWorkflows);
+            var document = WorkflowMetadataReader.LoadDocument(reader);
+            return new RuntimeWorkflowMetadata(document);
         }
 
-        static WorkflowMetadata ReadMetadata(XmlReader reader, HashSet<string> visitedWorkflows)
+        static RuntimeBinding GetRuntimeBinding(XElement document, HashSet<string> visitedWorkflows)
         {
-            var metadata = new WorkflowMetadata();
-            var serializerNamespaces = new SerializerNamespaces();
-            if (reader.MoveToFirstAttribute())
-            {
-                do
-                {
-                    if (reader.Prefix != "xmlns") continue;
-                    serializerNamespaces.Add(reader.LocalName, reader.Value);
-                }
-                while (reader.MoveToNextAttribute());
-            }
-
-            reader.ReadStartElement(typeof(WorkflowBuilder).Name);
-
-            if (reader.IsStartElement(DescriptionElementName))
-            {
-                metadata.Description = reader.ReadElementContentAsString();
-            }
-
             var types = new HashSet<Type>();
             var workflowMarkup = string.Empty;
-            if (reader.IsStartElement(WorkflowNodeName))
+            var legacy = false;
+            var workflow = WorkflowMetadataReader.GetWorkflowXml(document);
+            if (workflow != null)
             {
-                if (reader.NamespaceURI != Constants.XmlNamespace)
+                using var workflowReader = workflow.CreateReader();
+                workflowReader.MoveToContent();
+                if (workflow.Name.NamespaceName != Constants.XmlNamespace)
                 {
-                    workflowMarkup = ConvertDescriptorMarkup(reader.ReadOuterXml());
+                    workflowMarkup = ConvertDescriptorMarkup(workflowReader.ReadOuterXml());
                 }
-                else workflowMarkup = ReadXmlExtensions(reader, types, visitedWorkflows, serializerNamespaces);
+                else
+                {
+                    var serializerNamespaces = new SerializerNamespaces();
+                    foreach (var attribute in document.Attributes())
+                    {
+                        if (attribute.Name.Namespace == XNamespace.Xmlns)
+                            serializerNamespaces.Add(attribute.Name.LocalName, attribute.Value);
+                    }
+
+                    workflowMarkup = ReadXmlExtensions(workflowReader, types, visitedWorkflows, serializerNamespaces);
+                }
             }
 
-            if (reader.ReadToNextSibling(ExtensionTypeNodeName))
+            var extensionTypes = document.Elements().FirstOrDefault(element => element.Name.LocalName == ExtensionTypeNodeName);
+            if (extensionTypes != null)
             {
-                reader.ReadStartElement();
-                while (reader.ReadToNextSibling(TypeNodeName))
+                foreach (var typeElement in extensionTypes.Elements().Where(element => element.Name.LocalName == TypeNodeName))
                 {
-                    var typeName = reader.ReadElementString();
-                    var type = LookupType(typeName);
+                    var type = LookupType(typeElement.Value);
                     var proxyTypeAttribute = (ProxyTypeAttribute)Attribute.GetCustomAttribute(type, typeof(ProxyTypeAttribute));
                     if (proxyTypeAttribute != null) type = proxyTypeAttribute.Destination;
                     types.Add(type);
                 }
 
-                if (reader.NodeType == XmlNodeType.EndElement && reader.Name == ExtensionTypeNodeName)
-                {
-                    reader.ReadEndElement();
-                }
-
                 types.ExceptWith(SerializerExtraTypes);
-                metadata.Legacy = true;
+                legacy = true;
             }
 
-            metadata.Types = types;
-            metadata.WorkflowMarkup = workflowMarkup;
-            return metadata;
+            return new RuntimeBinding(workflowMarkup, types, legacy);
         }
 
         void DeserializeFromMetadata(WorkflowMetadata metadata)
         {
-            Description = metadata.Description;
-            var serializer = metadata.Legacy ? GetXmlSerializerLegacy(metadata.Types) : GetXmlSerializer(metadata.Types);
-            using var workflowReader = new StringReader(metadata.WorkflowMarkup);
+            if (metadata == null)
+                throw new ArgumentNullException(nameof(metadata));
+            if (metadata is not RuntimeWorkflowMetadata runtimeMetadata)
+            {
+                throw new ArgumentException(
+                    "The workflow metadata does not support deserialization. Use WorkflowBuilder.Load to load a workflow.",
+                    nameof(metadata));
+            }
+
+            Deserialize(metadata.Description, runtimeMetadata.Binding);
+        }
+
+        void Deserialize(string description, RuntimeBinding binding)
+        {
+            Description = description;
+            var serializer = binding.Legacy ? GetXmlSerializerLegacy(binding.Types) : GetXmlSerializer(binding.Types);
+            using var workflowReader = new StringReader(binding.WorkflowMarkup);
             var descriptor = (ExpressionBuilderGraphDescriptor)serializer.Deserialize(workflowReader);
             workflow.AddDescriptor(descriptor);
+        }
+
+        sealed class RuntimeWorkflowMetadata : WorkflowMetadata
+        {
+            readonly Lazy<RuntimeBinding> binding;
+
+            public RuntimeWorkflowMetadata(XElement document)
+                : base(document, WorkflowMetadataReader.ResolveAssembly)
+            {
+                binding = new Lazy<RuntimeBinding>(() => GetRuntimeBinding(document, new HashSet<string>()));
+            }
+
+            public RuntimeBinding Binding => binding.Value;
+
+            [Obsolete]
+            public override string WorkflowMarkup => Binding.WorkflowMarkup;
+
+            [Obsolete]
+            public override Type[] GetExtensionTypes()
+            {
+                return Binding.Types.ToArray();
+            }
+        }
+
+        sealed class RuntimeBinding(string workflowMarkup, HashSet<Type> types, bool legacy)
+        {
+            public string WorkflowMarkup { get; } = workflowMarkup;
+
+            public HashSet<Type> Types { get; } = types;
+
+            public bool Legacy { get; } = legacy;
         }
 
         #region IXmlSerializable Members
@@ -195,8 +291,8 @@ namespace Bonsai
 
         void IXmlSerializable.ReadXml(XmlReader reader)
         {
-            var metadata = ReadMetadata(reader);
-            DeserializeFromMetadata(metadata);
+            var document = WorkflowMetadataReader.LoadDocument(reader);
+            Deserialize(WorkflowMetadataReader.GetDescription(document), GetRuntimeBinding(document, new HashSet<string>()));
             reader.ReadEndElement();
         }
 
@@ -235,7 +331,7 @@ namespace Bonsai
             var description = Description;
             if (!string.IsNullOrEmpty(description))
             {
-                writer.WriteElementString(DescriptionElementName, description);
+                writer.WriteElementString(Constants.DescriptionElementName, description);
             }
 
             var serializerNamespaces = new XmlSerializerNamespaces();
@@ -464,7 +560,7 @@ namespace Bonsai
             var extraTypes = serializerTypes.Concat(SerializerExtraTypes).Concat(SerializerLegacyTypes).ToArray();
             AddTypeAttributeOverrides(overrides, SerializerLegacyTypes);
             overrides.Add(typeof(IndexBuilder), new XmlAttributes { XmlType = new XmlTypeAttribute() { Namespace = Constants.XmlNamespace } });
-            var rootAttribute = new XmlRootAttribute(WorkflowNodeName) { Namespace = Constants.XmlNamespace };
+            var rootAttribute = new XmlRootAttribute(Constants.WorkflowElementName) { Namespace = Constants.XmlNamespace };
             return new XmlSerializer(typeof(ExpressionBuilderGraphDescriptor), overrides, extraTypes, rootAttribute, null);
         }
 
@@ -508,7 +604,7 @@ namespace Bonsai
                     var extraTypes = updatedTypes.Concat(SerializerExtraTypes).Concat(SerializerLegacyTypes).ToArray();
                     AddTypeAttributeOverrides(overrides, SerializerLegacyTypes);
                     AddTypeArgumentOverrides(overrides, updatedTypes);
-                    var rootAttribute = new XmlRootAttribute(WorkflowNodeName) { Namespace = Constants.XmlNamespace };
+                    var rootAttribute = new XmlRootAttribute(Constants.WorkflowElementName) { Namespace = Constants.XmlNamespace };
                     var serializer = new XmlSerializer(typeof(ExpressionBuilderGraphDescriptor), overrides, extraTypes, rootAttribute, null);
                     serializerTypes = updatedTypes;
                     genericTypeCache = updatedGenericTypes;
@@ -596,7 +692,7 @@ namespace Bonsai
 
             public Assembly ResolveAssembly(AssemblyName assemblyName)
             {
-                try { return ClrNamespace.ResolveAssembly(assemblyName); }
+                try { return WorkflowMetadataReader.ResolveAssembly(assemblyName); }
                 catch (SystemException ex)
                 {
                     if (ex is IOException || ex is BadImageFormatException)
@@ -800,60 +896,6 @@ namespace Bonsai
             }
         }
 
-        struct GenericTypeToken
-        {
-            public string Token;
-            public List<Type> TypeArguments;
-        }
-
-        static Type[] ParseTypeArguments(XmlReader reader, string value)
-        {
-            var i = 0;
-            var builder = new StringBuilder(value.Length);
-            var typeArguments = new List<Type>();
-            var stack = new Stack<GenericTypeToken>();
-            bool hasNext;
-            do
-            {
-                hasNext = i < value.Length;
-                var c = hasNext ? value[i++] : ',';
-                switch (c)
-                {
-                    case '(':
-                        GenericTypeToken genericType;
-                        genericType.Token = builder.ToString();
-                        genericType.TypeArguments = typeArguments;
-                        typeArguments = new List<Type>();
-                        stack.Push(genericType);
-                        builder.Clear();
-                        break;
-                    case ',':
-                    case ')':
-                        if (builder.Length > 0)
-                        {
-                            var token = builder.ToString();
-                            var type = LookupType(reader, token);
-                            typeArguments.Add(type);
-                            builder.Clear();
-                        }
-
-                        if (c == ')')
-                        {
-                            var baseType = stack.Pop();
-                            var type = LookupType(reader, baseType.Token, typeArguments.ToArray());
-                            typeArguments = baseType.TypeArguments;
-                            typeArguments.Add(type);
-                        }
-                        break;
-                    default:
-                        builder.Append(c);
-                        break;
-                }
-            }
-            while (hasNext);
-            return typeArguments.ToArray();
-        }
-
         static Type LookupType(XmlReader reader, string name, params Type[] typeArguments)
         {
             name = ResolveTypeName(reader, name, out ClrNamespace clrNamespace);
@@ -878,7 +920,7 @@ namespace Bonsai
             {
                 if (!TypeForwarding.TryGetValue(typeName, out type))
                 {
-                    type = Type.GetType(typeName, ClrNamespace.ResolveAssembly, null, false);
+                    type = Type.GetType(typeName, WorkflowMetadataReader.ResolveAssembly, null, false);
                 }
             }
             catch (IOException) { }
@@ -911,7 +953,7 @@ namespace Bonsai
                 Type[] genericArguments = null;
                 if (!string.IsNullOrEmpty(typeArguments))
                 {
-                    genericArguments = ParseTypeArguments(reader, typeArguments);
+                    genericArguments = WorkflowTypeMap.ResolveTypeArguments(typeArguments, reader, LookupType);
                 }
 
                 return LookupType(name, clrNamespace, genericArguments);
@@ -931,7 +973,7 @@ namespace Bonsai
         {
             do
             {
-                if (!reader.IsDefault && (!lookupTypes || reader.LocalName != TypeArgumentsAttributeName))
+                if (!reader.IsDefault && (!lookupTypes || reader.LocalName != Constants.TypeArgumentsAttributeName))
                 {
                     var xsiType = string.Empty;
                     var ns = reader.NamespaceURI;
@@ -954,8 +996,8 @@ namespace Bonsai
                             if (!string.IsNullOrEmpty(xsiType) && (lookupTypes || xsiType == nameof(TypeMapping)) && !includeWorkflow)
                             {
                                 // ensure xsi:type attributes nested inside include workflow properties are ignored
-                                includeWorkflow = xsiType == IncludeWorkflowTypeName;
-                                var typeArguments = reader.GetAttribute(TypeArgumentsAttributeName);
+                                includeWorkflow = xsiType == Constants.IncludeWorkflowTypeName;
+                                var typeArguments = reader.GetAttribute(Constants.TypeArgumentsAttributeName);
                                 var type = ResolveXmlExtension(reader, xsiType, typeArguments);
                                 if (type != null)
                                 {
@@ -1001,12 +1043,8 @@ namespace Bonsai
                                     // as to where exactly in the workflow the failure is happening
                                     try
                                     {
-                                        var embeddedResource = IncludeWorkflowBuilder.IsEmbeddedResourcePath(path);
-                                        using var workflowStream = IncludeWorkflowBuilder.GetWorkflowStream(path, embeddedResource);
-                                        using var workflowReader = XmlReader.Create(workflowStream, null, path);
-                                        workflowReader.MoveToContent();
-                                        var nestedMetadata = ReadMetadata(workflowReader, visitedWorkflows);
-                                        types.UnionWith(nestedMetadata.Types);
+                                        var document = WorkflowMetadataReader.LoadDocument(path, Assembly.Load, baseDirectory: null);
+                                        types.UnionWith(GetRuntimeBinding(document, visitedWorkflows).Types);
                                     }
                                     catch (IOException) { }
                                     catch (XmlException) { }
@@ -1286,7 +1324,7 @@ namespace Bonsai
                 writer.WriteEndAttribute();
                 if (xsiTypeArguments != null)
                 {
-                    writer.WriteAttributeString(TypeArgumentsAttributeName, xsiTypeArguments);
+                    writer.WriteAttributeString(Constants.TypeArgumentsAttributeName, xsiTypeArguments);
                     xsiTypeArguments = null;
                 }
             }
@@ -1432,7 +1470,7 @@ namespace Bonsai
                             text = typePrefix + ":" + name;
                         }
                     }
-                    else if (name == IncludeWorkflowTypeName)
+                    else if (name == Constants.IncludeWorkflowTypeName)
                     {
                         Fragment = true;
                     }
@@ -1474,14 +1512,6 @@ namespace Bonsai
             const string SchemePrefix = "clr-namespace";
             const string AssemblyNameArgument = ";assembly=";
             public static readonly ClrNamespace Default = FromType(typeof(ExpressionBuilder));
-            public static readonly Dictionary<string, string> FrameworkAssemblyNames = new Dictionary<string, string>
-            {
-                { "mscorlib", typeof(int).Assembly.FullName },
-                { "System", typeof(Uri).Assembly.FullName },
-                { "System.Core", typeof(Enumerable).Assembly.FullName },
-                { "System.Drawing", "System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a" }
-            };
-
             public ClrNamespace(string ns, string assemblyName)
             {
                 Namespace = ns;
@@ -1493,20 +1523,11 @@ namespace Bonsai
                 get { return Equals(Default); }
             }
 
-            internal static Assembly ResolveAssembly(AssemblyName assemblyName)
-            {
-                if (FrameworkAssemblyNames.TryGetValue(assemblyName.Name, out string assemblyString))
-                {
-                    return Assembly.Load(assemblyString);
-                }
-                else return Assembly.Load(assemblyName);
-            }
-
             public static ClrNamespace FromType(Type type)
             {
                 var assemblyName = type.Assembly.GetName();
 #if NET462_OR_GREATER
-                if (type.Assembly.GlobalAssemblyCache && !FrameworkAssemblyNames.ContainsKey(assemblyName.Name))
+                if (type.Assembly.GlobalAssemblyCache && !WorkflowMetadataReader.FrameworkAssemblyNames.ContainsKey(assemblyName.Name))
                 {
                     return new ClrNamespace(type.Namespace, assemblyName.FullName);
                 }

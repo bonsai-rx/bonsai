@@ -16,7 +16,7 @@ namespace Bonsai.Expressions
     /// <summary>
     /// Provides the abstract base class for all expression tree node builders.
     /// </summary>
-    [XmlType("Expression", Namespace = Constants.XmlNamespace)]
+    [XmlType(Constants.ExpressionElementName, Namespace = Constants.XmlNamespace)]
     [TypeConverter("Bonsai.Design.ExpressionBuilderTypeConverter, Bonsai.Design")]
     public abstract class ExpressionBuilder : IExpressionBuilder
     {

@@ -106,15 +106,9 @@ namespace Bonsai
                             continue;
                         }
 
-                        using (var reader = XmlReader.Create(resourceStream, new XmlReaderSettings { IgnoreWhitespace = true }))
-                        {
-                            reader.ReadStartElement(typeof(WorkflowBuilder).Name);
-                            if (reader.Name == nameof(WorkflowBuilder.Description))
-                            {
-                                reader.ReadStartElement();
-                                description = reader.Value;
-                            }
-                        }
+                        using var reader = XmlReader.Create(resourceStream);
+                        var metadata = WorkflowMetadata.Read(reader);
+                        description = metadata.Description ?? string.Empty;
                     }
                     catch (SystemException ex)
                     {
