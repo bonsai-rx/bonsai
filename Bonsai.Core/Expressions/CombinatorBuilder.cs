@@ -11,7 +11,7 @@ namespace Bonsai.Expressions
     /// Represents an expression builder which uses a specified combinator instance
     /// to process one or more input observable sequences.
     /// </summary>
-    [XmlType(WorkflowMetadataReader.CombinatorTypeName, Namespace = Constants.XmlNamespace)]
+    [XmlType(Constants.CombinatorTypeName, Namespace = Constants.XmlNamespace)]
     public class CombinatorBuilder : CombinatorExpressionBuilder, INamedElement
     {
         object combinator;

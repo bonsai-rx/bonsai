@@ -8,7 +8,7 @@ using System.Xml.Linq;
 using System.Xml.Serialization;
 using Bonsai.Expressions;
 
-namespace Bonsai
+namespace Bonsai.Metadata
 {
     class WorkflowTypeMap
     {
@@ -34,9 +34,9 @@ namespace Bonsai
             foreach (var type in coreAssembly.GetTypes())
             {
                 var attributes = type.GetCustomAttributesData();
-                var xmlType = FindAttribute(attributes, XmlTypeAttributeName);
-                var obsolete = FindAttribute(attributes, ObsoleteAttributeName) != null;
-                var proxyType = FindAttribute(attributes, ProxyTypeAttributeName);
+                var xmlType = attributes.FindAttribute(XmlTypeAttributeName);
+                var obsolete = attributes.FindAttribute(ObsoleteAttributeName) != null;
+                var proxyType = attributes.FindAttribute(ProxyTypeAttributeName);
                 if (xmlType == null)
                     continue;
 
@@ -88,7 +88,7 @@ namespace Bonsai
             if (value == null)
                 return null;
 
-            var typeArguments = (string)element.Attribute(WorkflowMetadataReader.TypeArgumentsAttributeName);
+            var typeArguments = (string)element.Attribute(Constants.TypeArgumentsAttributeName);
             var name = SplitPrefix(value, out string prefix);
             var xmlNamespace = GetNamespace(element, prefix);
             if (xmlNamespace == Constants.XmlNamespace && string.IsNullOrEmpty(typeArguments))
@@ -224,29 +224,12 @@ namespace Bonsai
             return value.Substring(index + 1);
         }
 
-        static CustomAttributeData FindAttribute(IList<CustomAttributeData> attributes, string attributeTypeName)
-        {
-            for (int i = 0; i < attributes.Count; i++)
-            {
-                if (attributes[i].Constructor.DeclaringType.FullName == attributeTypeName)
-                    return attributes[i];
-            }
-
-            return null;
-        }
-
         static string GetXmlTypeName(CustomAttributeData xmlType)
         {
             var typeName = xmlType.ConstructorArguments.Count > 0
                 ? xmlType.ConstructorArguments[0].Value as string
                 : null;
-            foreach (var argument in xmlType.NamedArguments)
-            {
-                if (argument.MemberName == nameof(XmlTypeAttribute.TypeName))
-                    typeName = argument.TypedValue.Value as string;
-            }
-
-            return typeName;
+            return xmlType.GetNamedArgument(nameof(XmlTypeAttribute.TypeName), typeName);
         }
 
         readonly struct GenericTypeFrame(string typeName, List<Type> enclosingArguments)

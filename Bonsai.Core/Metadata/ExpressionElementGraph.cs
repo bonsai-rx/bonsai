@@ -5,14 +5,14 @@ using System.Xml.Linq;
 using Bonsai.Dag;
 using Bonsai.Expressions;
 
-namespace Bonsai
+namespace Bonsai.Metadata
 {
     class ExpressionElementGraph : DirectedGraph<ExpressionElement, ExpressionBuilderArgument>
     {
-        static readonly XName NodesElementName = XName.Get(WorkflowMetadataReader.NodesElementName, Constants.XmlNamespace);
-        static readonly XName ExpressionElementName = XName.Get(WorkflowMetadataReader.ExpressionElementName, Constants.XmlNamespace);
-        static readonly XName EdgesElementName = XName.Get(nameof(ExpressionBuilderGraphDescriptor.Edges), Constants.XmlNamespace);
-        static readonly XName EdgeElementName = XName.Get(WorkflowMetadataReader.EdgeElementName, Constants.XmlNamespace);
+        static readonly XName NodesElementName = XName.Get(Constants.NodesElementName, Constants.XmlNamespace);
+        static readonly XName ExpressionElementName = XName.Get(Constants.ExpressionElementName, Constants.XmlNamespace);
+        static readonly XName EdgesElementName = XName.Get(Constants.EdgesElementName, Constants.XmlNamespace);
+        static readonly XName EdgeElementName = XName.Get(Constants.EdgeElementName, Constants.XmlNamespace);
 
         public ExpressionElementGraph(XElement workflow)
         {

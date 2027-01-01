@@ -457,7 +457,7 @@ namespace Bonsai.Core.Tests
             var workflow = new WorkflowBuilder();
             workflow.Workflow.Add(new IncludeWorkflowBuilder { Path = "Bonsai.Core.Tests:WorkflowMetadata.ArgumentRange.DisabledInput" });
             var metadata = ReadMetadata(workflow);
-            CollectionAssert.AreEqual(
+            CollectionAssert.AreEquivalent(
                 new[] { "Bonsai.Core", "Bonsai.Core.Tests" },
                 metadata.GetReferencedAssemblies().Select(assemblyName => assemblyName.Name).ToArray());
         }

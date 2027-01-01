@@ -29,12 +29,14 @@ namespace Bonsai.Expressions
         /// <summary>
         /// Gets the collection of labels associated with each node in the expression builder graph.
         /// </summary>
+        [XmlArray(Constants.NodesElementName)]
         public Collection<ExpressionBuilder> Nodes { get; }
 
         /// <summary>
         /// Gets a collection of descriptors corresponding to each edge in the expression builder graph.
         /// </summary>
-        [XmlArrayItem(WorkflowMetadataReader.EdgeElementName)]
+        [XmlArray(Constants.EdgesElementName)]
+        [XmlArrayItem(Constants.EdgeElementName)]
         public Collection<ExpressionBuilderArgumentDescriptor> Edges { get; }
     }
 }

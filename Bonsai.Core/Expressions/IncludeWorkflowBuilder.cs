@@ -9,6 +9,7 @@ using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Schema;
 using System.Xml.Serialization;
+using Bonsai.Metadata;
 using SystemPath = System.IO.Path;
 
 namespace Bonsai.Expressions
@@ -19,7 +20,7 @@ namespace Bonsai.Expressions
     /// </summary>
     [DefaultProperty(nameof(Path))]
     [WorkflowElementCategory(ElementCategory.Workflow)]
-    [XmlType(WorkflowMetadataReader.IncludeWorkflowTypeName, Namespace = Constants.XmlNamespace)]
+    [XmlType(Constants.IncludeWorkflowTypeName, Namespace = Constants.XmlNamespace)]
     [TypeDescriptionProvider(typeof(IncludeWorkflowTypeDescriptionProvider))]
     public sealed class IncludeWorkflowBuilder : VariableArgumentExpressionBuilder, IGroupWorkflowBuilder, INamedElement, IRequireBuildContext
     {

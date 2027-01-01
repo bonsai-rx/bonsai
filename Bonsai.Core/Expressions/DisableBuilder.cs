@@ -10,7 +10,7 @@ namespace Bonsai.Expressions
     /// Represents an expression builder that disables the generation of
     /// expression tree nodes from its decorated builder.
     /// </summary>
-    [XmlType(WorkflowMetadataReader.DisableTypeName, Namespace = Constants.XmlNamespace)]
+    [XmlType(Constants.DisableTypeName, Namespace = Constants.XmlNamespace)]
     public class DisableBuilder : ExpressionBuilder, INamedElement
     {
         static readonly Range<int> argumentRange = Range.Create(lowerBound: 0, upperBound: int.MaxValue);

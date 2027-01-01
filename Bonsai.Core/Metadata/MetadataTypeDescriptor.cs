@@ -5,10 +5,11 @@ using System.Linq;
 using System.Reflection;
 using Bonsai.Expressions;
 
-namespace Bonsai
+namespace Bonsai.Metadata
 {
     static class MetadataTypeDescriptor
     {
+        const BindingFlags DeclaredInstanceMembers = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
         const string ValuePropertyName = nameof(PropertySource<object, object>.Value);
         const string OperandDescription = "The value of the operand used to process the observable sequence.";
         static readonly string AttributeUsageAttributeName = typeof(AttributeUsageAttribute).FullName;
@@ -62,7 +63,7 @@ namespace Bonsai
 
         static bool AreEqual(CustomAttributeData attribute, CustomAttributeData other)
         {
-            if (GetAttributeTypeName(attribute) != GetAttributeTypeName(other))
+            if (attribute.GetAttributeTypeName() != other.GetAttributeTypeName())
                 return false;
 
             var arguments = attribute.ConstructorArguments;
@@ -99,11 +100,6 @@ namespace Bonsai
                 return other.Value is Type otherType && type.AssemblyQualifiedName == otherType.AssemblyQualifiedName;
 
             return Equals(argument.Value, other.Value);
-        }
-
-        internal static string GetAttributeTypeName(CustomAttributeData attribute)
-        {
-            return attribute.Constructor.DeclaringType.FullName;
         }
 
         internal static IEnumerable<WorkflowPropertyMetadata> GetOperandProperties(Type operandType)
@@ -155,7 +151,7 @@ namespace Bonsai
             var current = type;
             while (current != null)
             {
-                foreach (var property in current.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+                foreach (var property in current.GetProperties(DeclaredInstanceMembers))
                 {
                     if (property.GetIndexParameters().Length > 0 || property.GetGetMethod() == null)
                         continue;
@@ -180,7 +176,7 @@ namespace Bonsai
             var current = type;
             while (current != null)
             {
-                var property = current.GetProperty(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+                var property = current.GetProperty(name, DeclaredInstanceMembers);
                 if (property != null && property.GetIndexParameters().Length == 0 && property.GetGetMethod() != null)
                     return property;
                 current = current.BaseType;
@@ -197,7 +193,7 @@ namespace Bonsai
             var current = componentType;
             while (current != null)
             {
-                var declaration = current.GetProperty(property.Name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+                var declaration = current.GetProperty(property.Name, DeclaredInstanceMembers);
                 if (declaration != null)
                     declaredAttributes.Add(declaration.GetCustomAttributesData());
                 current = current.BaseType;
@@ -213,7 +209,7 @@ namespace Bonsai
                 var attributes = i == 0
                     ? declaredAttributes[i]
                     : declaredAttributes[i].Where(attribute => IsInherited(attribute, attributeTypeNames)).ToArray();
-                attributeTypeNames.UnionWith(attributes.Select(GetAttributeTypeName));
+                attributeTypeNames.UnionWith(attributes.Select(MetadataReflection.GetAttributeTypeName));
                 propertyAttributes.AddRange(attributes);
             }
 
@@ -222,41 +218,10 @@ namespace Bonsai
 
         static bool IsInherited(CustomAttributeData attribute, HashSet<string> attributeTypeNames)
         {
-            var attributeUsage = FindAttributeUsage(attribute.Constructor.DeclaringType);
-            return GetNamedArgument(attributeUsage, nameof(AttributeUsageAttribute.Inherited), true) &&
-                   (GetNamedArgument(attributeUsage, nameof(AttributeUsageAttribute.AllowMultiple), false) ||
-                    !attributeTypeNames.Contains(GetAttributeTypeName(attribute)));
-        }
-
-        static CustomAttributeData FindAttributeUsage(Type attributeType)
-        {
-            var current = attributeType;
-            while (current != null)
-            {
-                foreach (var attribute in current.GetCustomAttributesData())
-                {
-                    if (GetAttributeTypeName(attribute) == AttributeUsageAttributeName)
-                        return attribute;
-                }
-
-                current = current.BaseType;
-            }
-
-            return null;
-        }
-
-        static T GetNamedArgument<T>(CustomAttributeData attribute, string memberName, T defaultValue)
-        {
-            if (attribute != null)
-            {
-                foreach (var argument in attribute.NamedArguments)
-                {
-                    if (argument.MemberName == memberName)
-                        return (T)argument.TypedValue.Value;
-                }
-            }
-
-            return defaultValue;
+            var attributeUsage = attribute.Constructor.DeclaringType.FindAttribute(AttributeUsageAttributeName, out _);
+            return attributeUsage.GetNamedArgument(nameof(AttributeUsageAttribute.Inherited), true) &&
+                   (attributeUsage.GetNamedArgument(nameof(AttributeUsageAttribute.AllowMultiple), false) ||
+                    !attributeTypeNames.Contains(attribute.GetAttributeTypeName()));
         }
 
         static bool IsExternalizable(CustomAttributeData[] attributes)
@@ -267,16 +232,8 @@ namespace Bonsai
 
         static T GetArgument<T>(CustomAttributeData[] attributes, string attributeTypeName, T defaultValue)
         {
-            foreach (var attribute in attributes)
-            {
-                if (GetAttributeTypeName(attribute) == attributeTypeName)
-                {
-                    var arguments = attribute.ConstructorArguments;
-                    return arguments.Count > 0 ? (T)arguments[0].Value : defaultValue;
-                }
-            }
-
-            return defaultValue;
+            var attribute = attributes.FindAttribute(attributeTypeName);
+            return attribute?.ConstructorArguments.Count > 0 ? (T)attribute.ConstructorArguments[0].Value : defaultValue;
         }
     }
 }

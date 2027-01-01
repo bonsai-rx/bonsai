@@ -4,17 +4,16 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
-using System.Xml;
 using System.Xml.Linq;
 using Bonsai.Expressions;
 
-namespace Bonsai
+namespace Bonsai.Metadata
 {
     class WorkflowMetadataContext(Func<AssemblyName, Assembly> assemblyResolver, string baseDirectory)
     {
-        const string ExternalizedMappingTypeName = WorkflowMetadataReader.ExternalizedMappingTypeName;
+        const string ExternalizedMappingTypeName = Constants.ExternalizedMappingTypeName;
         const string PathAttributeName = nameof(IncludeWorkflowBuilder.Path);
-        static readonly XName PropertyElementName = XName.Get(WorkflowMetadataReader.PropertyElementName, Constants.XmlNamespace);
+        static readonly XName PropertyElementName = XName.Get(Constants.PropertyElementName, Constants.XmlNamespace);
         static readonly XName WorkflowElementName = XName.Get(nameof(WorkflowExpressionBuilder.Workflow), Constants.XmlNamespace);
         static readonly XName OperandElementName = XName.Get(nameof(BinaryOperatorBuilder.Operand), Constants.XmlNamespace);
         static readonly XName NameElementName = XName.Get(nameof(ExternalizedProperty.Name), Constants.XmlNamespace);
@@ -100,7 +99,7 @@ namespace Bonsai
                 return false;
 
             var type = typeMap.ResolveXmlType(element.Xml);
-            return type != null && IsSubclassOf(type, ExternalizedPropertyTypeName);
+            return type != null && type.IsType(ExternalizedPropertyTypeName);
         }
 
         static WorkflowPropertyMetadata GetExternalizedProperty(ExternalizedMappingData mapping, WorkflowPropertyMetadataCollection[] mappingTargets)
@@ -144,9 +143,9 @@ namespace Bonsai
 
         void AddElementProperties(WorkflowPropertyMetadataCollection properties, XElement workflowElement, Type type)
         {
-            if (ImplementsInterface(type, CustomTypeDescriptorTypeName))
+            if (type.IsType(CustomTypeDescriptorTypeName))
             {
-                if (IsSubclassOf(type, BinaryOperatorTypeName))
+                if (type.IsType(BinaryOperatorTypeName))
                 {
                     properties.UnionWith(GetOperandProperties(workflowElement));
                 }
@@ -196,14 +195,8 @@ namespace Bonsai
             workflowProperties.Add(path, null);
             try
             {
-                XElement workflow;
-                using (var stream = WorkflowMetadataReader.OpenWorkflowStream(path, assemblyResolver, baseDirectory))
-                using (var reader = XmlReader.Create(stream, null, path))
-                {
-                    var document = WorkflowMetadataReader.LoadDocument(reader);
-                    workflow = WorkflowMetadataReader.GetWorkflowXml(document);
-                }
-
+                var document = WorkflowMetadataReader.LoadDocument(path, assemblyResolver, baseDirectory);
+                var workflow = WorkflowMetadataReader.GetWorkflowXml(document);
                 properties = workflow != null ? GetWorkflowProperties(workflow) : new List<WorkflowPropertyMetadata>();
             }
             catch
@@ -225,44 +218,9 @@ namespace Bonsai
 
         static string GetTypeDescriptionProviderDeclaringTypeName(Type type)
         {
-            var current = type;
-            while (current != null)
-            {
-                foreach (var attribute in current.GetCustomAttributesData())
-                {
-                    if (MetadataTypeDescriptor.GetAttributeTypeName(attribute) == TypeDescriptionProviderAttributeName)
-                    {
-                        return current.IsGenericType
-                            ? current.GetGenericTypeDefinition().FullName
-                            : current.FullName;
-                    }
-                }
-
-                current = current.BaseType;
-            }
-
-            return null;
-        }
-
-        static bool IsSubclassOf(Type type, string typeName)
-        {
-            var current = type;
-            while (current != null)
-            {
-                var name = current.IsGenericType && !current.IsGenericTypeDefinition
-                    ? current.GetGenericTypeDefinition().FullName
-                    : current.FullName;
-                if (name == typeName)
-                    return true;
-                current = current.BaseType;
-            }
-
-            return false;
-        }
-
-        static bool ImplementsInterface(Type type, string typeName)
-        {
-            return type.GetInterfaces().Any(interfaceType => interfaceType.FullName == typeName);
+            return type.FindAttribute(TypeDescriptionProviderAttributeName, out Type declaringType) != null
+                ? declaringType.GetDefinitionName()
+                : null;
         }
 
         class WorkflowPropertyMetadataCollection : KeyedCollection<string, WorkflowPropertyMetadata>

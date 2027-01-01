@@ -6,6 +6,7 @@ using Bonsai.Dag;
 using System.Xml.Serialization;
 using System.IO;
 using Bonsai.Expressions;
+using Bonsai.Metadata;
 using System.Reactive.Linq;
 using System.Reflection;
 using System.Xml.Schema;
@@ -30,7 +31,6 @@ namespace Bonsai
         readonly ExpressionBuilderGraph workflow;
         const string DynamicAssemblyPrefix = "@Dynamic";
         const string VersionAttributeName = "Version";
-        const string IncludeWorkflowTypeName = WorkflowMetadataReader.IncludeWorkflowTypeName;
         const string ExtensionTypeNodeName = "ExtensionTypes";
         const string TypeNodeName = "Type";
 
@@ -331,7 +331,7 @@ namespace Bonsai
             var description = Description;
             if (!string.IsNullOrEmpty(description))
             {
-                writer.WriteElementString(WorkflowMetadataReader.DescriptionElementName, description);
+                writer.WriteElementString(Constants.DescriptionElementName, description);
             }
 
             var serializerNamespaces = new XmlSerializerNamespaces();
@@ -560,7 +560,7 @@ namespace Bonsai
             var extraTypes = serializerTypes.Concat(SerializerExtraTypes).Concat(SerializerLegacyTypes).ToArray();
             AddTypeAttributeOverrides(overrides, SerializerLegacyTypes);
             overrides.Add(typeof(IndexBuilder), new XmlAttributes { XmlType = new XmlTypeAttribute() { Namespace = Constants.XmlNamespace } });
-            var rootAttribute = new XmlRootAttribute(WorkflowMetadataReader.WorkflowElementName) { Namespace = Constants.XmlNamespace };
+            var rootAttribute = new XmlRootAttribute(Constants.WorkflowElementName) { Namespace = Constants.XmlNamespace };
             return new XmlSerializer(typeof(ExpressionBuilderGraphDescriptor), overrides, extraTypes, rootAttribute, null);
         }
 
@@ -604,7 +604,7 @@ namespace Bonsai
                     var extraTypes = updatedTypes.Concat(SerializerExtraTypes).Concat(SerializerLegacyTypes).ToArray();
                     AddTypeAttributeOverrides(overrides, SerializerLegacyTypes);
                     AddTypeArgumentOverrides(overrides, updatedTypes);
-                    var rootAttribute = new XmlRootAttribute(WorkflowMetadataReader.WorkflowElementName) { Namespace = Constants.XmlNamespace };
+                    var rootAttribute = new XmlRootAttribute(Constants.WorkflowElementName) { Namespace = Constants.XmlNamespace };
                     var serializer = new XmlSerializer(typeof(ExpressionBuilderGraphDescriptor), overrides, extraTypes, rootAttribute, null);
                     serializerTypes = updatedTypes;
                     genericTypeCache = updatedGenericTypes;
@@ -973,7 +973,7 @@ namespace Bonsai
         {
             do
             {
-                if (!reader.IsDefault && (!lookupTypes || reader.LocalName != WorkflowMetadataReader.TypeArgumentsAttributeName))
+                if (!reader.IsDefault && (!lookupTypes || reader.LocalName != Constants.TypeArgumentsAttributeName))
                 {
                     var xsiType = string.Empty;
                     var ns = reader.NamespaceURI;
@@ -996,8 +996,8 @@ namespace Bonsai
                             if (!string.IsNullOrEmpty(xsiType) && (lookupTypes || xsiType == nameof(TypeMapping)) && !includeWorkflow)
                             {
                                 // ensure xsi:type attributes nested inside include workflow properties are ignored
-                                includeWorkflow = xsiType == IncludeWorkflowTypeName;
-                                var typeArguments = reader.GetAttribute(WorkflowMetadataReader.TypeArgumentsAttributeName);
+                                includeWorkflow = xsiType == Constants.IncludeWorkflowTypeName;
+                                var typeArguments = reader.GetAttribute(Constants.TypeArgumentsAttributeName);
                                 var type = ResolveXmlExtension(reader, xsiType, typeArguments);
                                 if (type != null)
                                 {
@@ -1043,9 +1043,7 @@ namespace Bonsai
                                     // as to where exactly in the workflow the failure is happening
                                     try
                                     {
-                                        using var workflowStream = WorkflowMetadataReader.OpenWorkflowStream(path, Assembly.Load);
-                                        using var workflowReader = XmlReader.Create(workflowStream, null, path);
-                                        var document = WorkflowMetadataReader.LoadDocument(workflowReader);
+                                        var document = WorkflowMetadataReader.LoadDocument(path, Assembly.Load, baseDirectory: null);
                                         types.UnionWith(GetRuntimeBinding(document, visitedWorkflows).Types);
                                     }
                                     catch (IOException) { }
@@ -1326,7 +1324,7 @@ namespace Bonsai
                 writer.WriteEndAttribute();
                 if (xsiTypeArguments != null)
                 {
-                    writer.WriteAttributeString(WorkflowMetadataReader.TypeArgumentsAttributeName, xsiTypeArguments);
+                    writer.WriteAttributeString(Constants.TypeArgumentsAttributeName, xsiTypeArguments);
                     xsiTypeArguments = null;
                 }
             }
@@ -1472,7 +1470,7 @@ namespace Bonsai
                             text = typePrefix + ":" + name;
                         }
                     }
-                    else if (name == IncludeWorkflowTypeName)
+                    else if (name == Constants.IncludeWorkflowTypeName)
                     {
                         Fragment = true;
                     }

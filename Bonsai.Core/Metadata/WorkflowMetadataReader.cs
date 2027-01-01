@@ -8,23 +8,10 @@ using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Schema;
 
-namespace Bonsai
+namespace Bonsai.Metadata
 {
     static class WorkflowMetadataReader
     {
-        internal const string WorkflowBuilderElementName = nameof(WorkflowBuilder);
-        internal const string DescriptionElementName = nameof(WorkflowBuilder.Description);
-        internal const string WorkflowElementName = nameof(WorkflowBuilder.Workflow);
-        internal const string NodesElementName = nameof(ExpressionBuilderGraphDescriptor.Nodes);
-        internal const string ExpressionElementName = "Expression";
-        internal const string EdgeElementName = "Edge";
-        internal const string PropertyElementName = "Property";
-        internal const string DisableTypeName = "Disable";
-        internal const string CombinatorTypeName = "Combinator";
-        internal const string ExternalizedMappingTypeName = "ExternalizedMapping";
-        internal const string WorkflowInputTypeName = "WorkflowInput";
-        internal const string IncludeWorkflowTypeName = "IncludeWorkflow";
-        internal const string TypeArgumentsAttributeName = "TypeArguments";
         internal static readonly XName XsiTypeAttributeName = XName.Get("type", XmlSchema.InstanceNamespace);
         const string TypeMappingTypeName = nameof(TypeMapping);
         const string PathAttributeName = nameof(IncludeWorkflowBuilder.Path);
@@ -59,6 +46,13 @@ namespace Bonsai
             return new WorkflowMetadata(document, assemblyResolver);
         }
 
+        internal static XElement LoadDocument(string path, Func<AssemblyName, Assembly> assemblyResolver, string baseDirectory)
+        {
+            using var stream = OpenWorkflowStream(path, assemblyResolver, baseDirectory);
+            using var reader = XmlReader.Create(stream, null, path);
+            return LoadDocument(reader);
+        }
+
         internal static XElement LoadDocument(XmlReader reader)
         {
             reader.MoveToContent();
@@ -68,11 +62,11 @@ namespace Bonsai
                 document = XElement.Load(documentReader, LoadOptions.PreserveWhitespace | LoadOptions.SetBaseUri);
             }
 
-            if (document.Name.LocalName != WorkflowBuilderElementName)
+            if (document.Name.LocalName != Constants.WorkflowBuilderElementName)
             {
                 throw new XmlException(
                     $"The element '{document.Name.LocalName}' is not a valid workflow. " +
-                    $"The root element must be '{WorkflowBuilderElementName}'.");
+                    $"The root element must be '{Constants.WorkflowBuilderElementName}'.");
             }
 
             return document;
@@ -86,12 +80,12 @@ namespace Bonsai
         internal static string GetDescription(XElement document)
         {
             return document.Elements()
-                .FirstOrDefault(element => element.Name.LocalName == DescriptionElementName)?.Value;
+                .FirstOrDefault(element => element.Name.LocalName == Constants.DescriptionElementName)?.Value;
         }
 
         internal static XElement GetWorkflowXml(XElement document)
         {
-            return document.Elements().FirstOrDefault(element => element.Name.LocalName == WorkflowElementName);
+            return document.Elements().FirstOrDefault(element => element.Name.LocalName == Constants.WorkflowElementName);
         }
 
         internal static string GetBaseDirectory(XElement document)
@@ -104,24 +98,22 @@ namespace Bonsai
         static int GetInputCount(XElement workflow)
         {
             var workflowNamespace = workflow.Name.Namespace;
-            var nodes = workflow.Element(workflowNamespace + NodesElementName);
+            var nodes = workflow.Element(workflowNamespace + Constants.NodesElementName);
             if (nodes == null)
                 return 0;
 
             return nodes
-                .Elements(workflowNamespace + ExpressionElementName)
-                .Count(node => IsXmlType(node, workflowNamespace.NamespaceName, WorkflowInputTypeName));
+                .Elements(workflowNamespace + Constants.ExpressionElementName)
+                .Count(node => node.IsXmlType(workflowNamespace.NamespaceName, Constants.WorkflowInputTypeName));
         }
 
-        internal static bool IsXmlType(XElement element, string xmlNamespace, string typeName)
+        internal static bool IsXmlType(this XElement element, string xmlNamespace, string typeName)
         {
             var value = (string)element.Attribute(XsiTypeAttributeName);
             if (value == null)
                 return false;
 
-            var separator = value.IndexOf(':');
-            var prefix = separator < 0 ? string.Empty : value.Substring(0, separator);
-            var name = separator < 0 ? value : value.Substring(separator + 1);
+            var name = WorkflowTypeMap.SplitPrefix(value, out string prefix);
             if (name != typeName)
                 return false;
 
@@ -194,18 +186,21 @@ namespace Bonsai
 
             var collector = new AssemblyReferenceCollector();
             collector.AddWorkflow(workflow);
-            return collector.References.ToArray();
+            return collector.GetReferencedAssemblies();
         }
 
         sealed class AssemblyReferenceCollector
         {
             readonly HashSet<string> assemblyNames = new(StringComparer.OrdinalIgnoreCase);
 
-            public List<AssemblyName> References { get; } = new();
-
             public void AddWorkflow(XElement workflow)
             {
                 AddElement(workflow, workflow.Name.Namespace);
+            }
+
+            public AssemblyName[] GetReferencedAssemblies()
+            {
+                return assemblyNames.Select(assemblyName => new AssemblyName(assemblyName)).ToArray();
             }
 
             void AddElement(XElement element, XNamespace workflowNamespace)
@@ -214,14 +209,14 @@ namespace Bonsai
                 if (typeName != null && (element.Name.Namespace == workflowNamespace || typeName == TypeMappingTypeName))
                 {
                     AddTypeReference(element, typeName, workflowNamespace);
-                    var typeArguments = (string)element.Attribute(TypeArgumentsAttributeName);
+                    var typeArguments = (string)element.Attribute(Constants.TypeArgumentsAttributeName);
                     if (!string.IsNullOrEmpty(typeArguments))
                     {
-                        foreach (var token in typeArguments.Split(TypeArgumentSeparators, StringSplitOptions.RemoveEmptyEntries))
-                            AddTypeReference(element, token, workflowNamespace);
+                        foreach (var typeArgument in typeArguments.Split(TypeArgumentSeparators, StringSplitOptions.RemoveEmptyEntries))
+                            AddTypeReference(element, typeArgument, workflowNamespace);
                     }
 
-                    if (IsXmlType(element, workflowNamespace.NamespaceName, IncludeWorkflowTypeName))
+                    if (element.IsXmlType(workflowNamespace.NamespaceName, Constants.IncludeWorkflowTypeName))
                     {
                         AddIncludePath((string)element.Attribute(PathAttributeName));
                         return;
@@ -253,12 +248,8 @@ namespace Bonsai
 
             void AddAssemblyName(string assemblyName)
             {
-                if (string.IsNullOrEmpty(assemblyName))
-                    return;
-
-                var name = new AssemblyName(assemblyName);
-                if (assemblyNames.Add(name.FullName))
-                    References.Add(name);
+                if (!string.IsNullOrEmpty(assemblyName))
+                    assemblyNames.Add(assemblyName);
             }
         }
     }
